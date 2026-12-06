@@ -14,7 +14,13 @@ import type {
   UpdateDashboardChargeRequest,
   VendorClientDto,
 } from '@platform/contracts';
-import type { NewCustomerInput } from '../domain/dashboard';
+import type {
+  ClientGroup,
+  ClientGroupInput,
+  NewCustomerInput,
+  ScheduledCharge,
+  ScheduledChargeInput,
+} from '../domain/dashboard';
 
 /** Endpoints of the dashboard contract (/api/contractors/{contractorId}/dashboard/*). */
 export interface DashboardGateway {
@@ -34,6 +40,21 @@ export interface CustomersDirectoryGateway {
   updateCustomer(contractorId: string, customerId: string, input: NewCustomerInput): Promise<VendorClientDto>;
 }
 
+export interface GroupsGateway {
+  list(contractorId: string): ClientGroup[];
+  create(contractorId: string, input: ClientGroupInput): ClientGroup;
+  update(contractorId: string, groupId: string, input: ClientGroupInput): ClientGroup;
+  remove(contractorId: string, groupId: string): void;
+}
+
+export interface SchedulesGateway {
+  list(contractorId: string): ScheduledCharge[];
+  create(contractorId: string, input: ScheduledChargeInput): ScheduledCharge;
+  toggleActive(contractorId: string, scheduleId: string): ScheduledCharge | null;
+  markExecuted(contractorId: string, scheduleId: string): ScheduledCharge | null;
+  remove(contractorId: string, scheduleId: string): void;
+}
+
 /**
  * Operations owned by the payments module (docs/workflow.md: POST /api/payments,
  * /remind and the pey webhook). Not part of the dashboard contract; the
@@ -50,7 +71,7 @@ export interface NewChargeInput {
   readonly amountCents: number;
   readonly dueDate: string;
   readonly method: PaymentMethodDto;
-  /** Name, phone and email of the client being charged. The browser customer id is not sent. */
+  /** Name, phone and email of the client being charged. Optional for walk-in CODI_QR. */
   readonly clientName?: string;
   readonly clientPhone?: string;
   readonly clientEmail?: string;
@@ -62,6 +83,7 @@ export interface CreatedChargeResult {
   readonly paymentLinkUrl?: string;
   readonly codiQrString?: string;
   readonly codiQrImage?: string;
+  readonly simulated?: boolean;
 }
 
 /** Error of a dashboard call. Branch on `code`, never on `message`. */

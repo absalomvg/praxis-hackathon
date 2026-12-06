@@ -56,12 +56,11 @@ export function PaymentsListView({
   onCreatePayment,
   highlightedChargeId,
 }: PaymentsListViewProps) {
-  /** One primary action per row; the rest live in the "⋯" menu. */
+  /** Direct 1-tap Reminder + Mark Paid for pending charges; Edit/Cancel in "⋯". */
   function renderActions(charge: DashboardChargeDto) {
     const secondary: { kind: ChargeActionKind; label: string; icon: JSX.Element }[] =
       charge.status === 'pending'
         ? [
-            { kind: 'reminder', label: 'Enviar recordatorio', icon: <BellIcon /> },
             { kind: 'edit', label: 'Editar', icon: <EditIcon /> },
             { kind: 'cancel', label: 'Cancelar cobro', icon: <XIcon /> },
           ]
@@ -69,10 +68,16 @@ export function PaymentsListView({
     return (
       <div className="db-row-actions db-row-actions-compact">
         {charge.status === 'pending' && (
-          <button type="button" className="db-action-btn is-ok" onClick={() => onOpenAction('payment', charge)}>
-            <CheckIcon />
-            <span>Registrar pago</span>
-          </button>
+          <>
+            <button type="button" className="db-action-btn is-remind" onClick={() => onOpenAction('reminder', charge)}>
+              <BellIcon />
+              <span>Recordar</span>
+            </button>
+            <button type="button" className="db-action-btn is-ok" onClick={() => onOpenAction('payment', charge)}>
+              <CheckIcon />
+              <span>Pagado</span>
+            </button>
+          </>
         )}
         <details className="db-row-menu">
           <summary className="db-action-btn" aria-label={`Más acciones para ${charge.concept} de ${charge.customerName}`}>

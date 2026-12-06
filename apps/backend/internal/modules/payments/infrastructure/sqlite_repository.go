@@ -28,6 +28,9 @@ func paymentSchema() []string {
 			reminder_count   INTEGER NOT NULL DEFAULT 0,
 			created_at       TEXT NOT NULL,
 			settled_at       TEXT)`,
+		`CREATE TABLE IF NOT EXISTS pey_webhooks (
+			webhook_id  TEXT PRIMARY KEY,
+			received_at TEXT NOT NULL)`,
 	}
 }
 
@@ -109,4 +112,84 @@ func (repository *SQLiteRepository) Save(payment domain.Payment) (domain.Payment
 		return domain.Payment{}, err
 	}
 	return payment, nil
+}
+
+// ListByVendor devuelve los cobros de un vendedor ordenados del más reciente al más antiguo.
+func (repository *SQLiteRepository) ListByVendor(vendorID string) ([]domain.Payment, error) {
+	rows, err := repository.db.Query(`SELECT
+		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
+		concept, amount_cents, COALESCE(due_date, ''), method, status, pey_id, payment_link_url,
+		codi_qr_string, codi_qr_image, reminder_count, created_at, COALESCE(settled_at, '')
+		FROM payments WHERE vendor_id = ? ORDER BY created_at DESC`, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]domain.Payment, 0)
+	for rows.Next() {
+		var p domain.Payment
+		if err := rows.Scan(
+			&p.ID, &p.VendorID, &p.BankAccountID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
+			&p.Concept, &p.AmountCents, &p.DueDate, &p.Method, &p.Status, &p.PeyID, &p.PaymentLinkURL,
+			&p.CodiQRString, &p.CodiQRImage, &p.ReminderCount, &p.CreatedAt, &p.SettledAt,
+		); err != nil {
+			return nil, err
+		}
+		result = append(result, p)
+	}
+	return result, rows.Err()
+}
+
+// SettleByReference marca como SETTLED el cobro que coincida con peyID o paymentID.
+func (repository *SQLiteRepository) SettleByReference(peyID, paymentID, settledAt string) (domain.Payment, bool, error) {
+	if settledAt == "" {
+		settledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	var id string
+	err := repository.db.QueryRow(
+		`SELECT id FROM payments WHERE (? != '' AND pey_id = ?) OR (? != '' AND id = ?) LIMIT 1`,
+		peyID, peyID, paymentID, paymentID,
+	).Scan(&id)
+	if err == sql.ErrNoRows {
+		return domain.Payment{}, false, nil
+	}
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	if _, err := repository.db.Exec(`UPDATE payments SET status = 'SETTLED', settled_at = ? WHERE id = ?`, settledAt, id); err != nil {
+		return domain.Payment{}, false, err
+	}
+	var p domain.Payment
+	err = repository.db.QueryRow(`SELECT
+		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
+		concept, amount_cents, COALESCE(due_date, ''), method, status, pey_id, payment_link_url,
+		codi_qr_string, codi_qr_image, reminder_count, created_at, COALESCE(settled_at, '')
+		FROM payments WHERE id = ?`, id).Scan(
+		&p.ID, &p.VendorID, &p.BankAccountID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
+		&p.Concept, &p.AmountCents, &p.DueDate, &p.Method, &p.Status, &p.PeyID, &p.PaymentLinkURL,
+		&p.CodiQRString, &p.CodiQRImage, &p.ReminderCount, &p.CreatedAt, &p.SettledAt,
+	)
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	return p, true, nil
+}
+
+// RecordWebhook inserta webhook_id para garantizar idempotencia.
+func (repository *SQLiteRepository) RecordWebhook(webhookID string) (bool, error) {
+	if webhookID == "" {
+		return false, nil
+	}
+	res, err := repository.db.Exec(
+		`INSERT OR IGNORE INTO pey_webhooks (webhook_id, received_at) VALUES (?, ?)`,
+		webhookID, time.Now().UTC().Format(time.RFC3339Nano),
+	)
+	if err != nil {
+		return false, err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return affected == 0, nil
 }

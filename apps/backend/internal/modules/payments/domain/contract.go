@@ -264,6 +264,7 @@ type View struct {
 	CodiQRImage    string `json:"codiQrImage,omitempty"`
 	ReminderCount  int    `json:"reminderCount"`
 	CreatedAt      string `json:"createdAt"`
+	SettledAt      string `json:"settledAt,omitempty"`
 }
 
 // Present proyecta el cobro guardado. El bank id no sale en el JSON.
@@ -284,6 +285,7 @@ func Present(payment Payment) View {
 		CodiQRImage:    payment.CodiQRImage,
 		ReminderCount:  payment.ReminderCount,
 		CreatedAt:      payment.CreatedAt,
+		SettledAt:      payment.SettledAt,
 	}
 	if payment.Method == definitions.MethodCodiQR {
 		view.CodiQRID = payment.PeyID

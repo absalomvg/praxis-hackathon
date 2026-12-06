@@ -61,6 +61,7 @@ type Contractor struct {
 	RFC              string
 	TaxRegime        *string
 	CLABE            string
+	CodiStatus       string
 	FirstCustomer    FirstCustomer
 }
 
@@ -97,6 +98,7 @@ type Business struct {
 	TaxpayerType TaxpayerType
 	// ClabeLast4 masks the deposit account; nil when no CLABE is on file.
 	ClabeLast4 *string
+	CodiStatus string
 }
 
 type OnboardingSummary struct {
@@ -122,6 +124,7 @@ func NewProfile(contractor Contractor) Profile {
 			TaxRegime:    copyString(contractor.TaxRegime),
 			TaxpayerType: taxpayerTypeFromRFC(contractor.RFC),
 			ClabeLast4:   clabeLast4(contractor.CLABE),
+			CodiStatus:   contractor.CodiStatus,
 		},
 		FirstCustomer: contractor.FirstCustomer,
 		Onboarding:    OnboardingSummary{Status: status, PendingFields: pending},

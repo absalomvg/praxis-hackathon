@@ -536,3 +536,30 @@
     transform: none;
   }
 }
+
+/* V2 Legal / Privacy footer in Auth */
+.auth-legal-footer {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+  text-align: center;
+}
+
+.auth-privacy-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  padding: 0.85rem 1rem;
+  text-align: left;
+  font-size: 0.82rem;
+  line-height: 1.48;
+  color: #1e293b;
+}
+
+.auth-privacy-box p {
+  margin: 0;
+}

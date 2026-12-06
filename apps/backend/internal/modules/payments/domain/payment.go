@@ -77,6 +77,14 @@ type Payment struct {
 	CodiQRImage    string
 	ReminderCount  int
 	CreatedAt      string
+	SettledAt      string
+}
+
+// PaymentLedger permite listar cobros del vendedor y conciliar pagos recibidos por webhook.
+type PaymentLedger interface {
+	ListByVendor(vendorID string) ([]Payment, error)
+	SettleByReference(peyID, paymentID, settledAt string) (Payment, bool, error)
+	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
 }
 
 // Result es el cobro que Pey aceptó.

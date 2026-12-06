@@ -22,8 +22,8 @@ export const MX_PHONE_DIGITS = 10;
 
 export const MANUAL_PAYMENT_METHODS: readonly ManualPaymentMethod[] = ['cash', 'transfer', 'other'];
 
-export const QUICK_AMOUNT_PESOS = [250, 500, 1000, 1500] as const;
-export const QUICK_CONCEPTS = ['Anticipo', 'Servicio', 'Mensualidad', 'Liquidación'] as const;
+export const QUICK_AMOUNT_PESOS = [100, 250, 500, 1000] as const;
+export const QUICK_CONCEPTS = ['Servicio', 'Mensualidad', 'Anticipo', 'Liquidación'] as const;
 
 export const CUSTOMER_ACTIVITIES = [
   'Comercio y abarrotes',
@@ -68,7 +68,96 @@ export const QUICK_PAYMENT_METHODS: readonly {
   },
 ];
 
-export type DashboardScreen = 'dashboard' | 'payment' | 'charges' | 'clients' | 'profile';
+export type DashboardScreen = 'charge' | 'charges' | 'clients' | 'scheduled' | 'profile';
+
+export type ScheduleFrequency = 'once' | 'weekly' | 'biweekly' | 'monthly' | 'bimonthly';
+
+export const SCHEDULE_FREQUENCY_LABELS: Record<ScheduleFrequency, string> = {
+  once: 'Único',
+  weekly: 'Semanal',
+  biweekly: 'Quincenal',
+  monthly: 'Mensual',
+  bimonthly: 'Bimestral',
+};
+
+export type ScheduleDeliveryChannel = 'PAYMENT_LINK_WA' | 'CODI_PUSH' | 'PAYMENT_LINK';
+
+export const SCHEDULE_CHANNEL_LABELS: Record<ScheduleDeliveryChannel, string> = {
+  PAYMENT_LINK_WA: 'Link + WhatsApp',
+  CODI_PUSH: 'CoDi Push',
+  PAYMENT_LINK: 'Link de pago',
+};
+
+export interface ClientGroup {
+  readonly groupId: string;
+  readonly name: string;
+  readonly description: string;
+  readonly defaultConcept: string;
+  readonly unitAmountCents: number;
+  readonly memberIds: readonly string[];
+  readonly defaultFrequency?: ScheduleFrequency;
+  readonly createdAt: string;
+}
+
+export interface ClientGroupInput {
+  readonly name: string;
+  readonly description: string;
+  readonly defaultConcept: string;
+  readonly unitAmountCents: number;
+  readonly memberIds: readonly string[];
+  readonly defaultFrequency?: ScheduleFrequency;
+}
+
+export interface ScheduledCharge {
+  readonly scheduleId: string;
+  readonly title: string;
+  readonly targetType: 'client' | 'group';
+  readonly targetId: string;
+  readonly targetName: string;
+  readonly memberCount: number;
+  readonly concept: string;
+  readonly unitAmountCents: number;
+  readonly totalAmountCents: number;
+  readonly frequency: ScheduleFrequency;
+  readonly nextRunDate: string;
+  readonly runTime: string;
+  readonly channel: ScheduleDeliveryChannel;
+  readonly active: boolean;
+  readonly lastRunAt?: string;
+  readonly createdAt: string;
+}
+
+export interface ScheduledChargeInput {
+  readonly title: string;
+  readonly targetType: 'client' | 'group';
+  readonly targetId: string;
+  readonly targetName: string;
+  readonly memberCount: number;
+  readonly concept: string;
+  readonly unitAmountCents: number;
+  readonly frequency: ScheduleFrequency;
+  readonly nextRunDate: string;
+  readonly runTime: string;
+  readonly channel: ScheduleDeliveryChannel;
+}
+
+/** Estimates card processing commission avoided by using 0%-fee CoDi (3.6% + $3.00 + 16% IVA). */
+export function estimateCommissionSavingsCents(amountCents: number): number {
+  if (amountCents <= 0) return 0;
+  const baseFee = amountCents * 0.036 + 300;
+  return Math.round(baseFee * 1.16);
+}
+
+/** Advances a YYYY-MM-DD schedule date according to its recurrence frequency. */
+export function nextDateForFrequency(date: string, frequency: ScheduleFrequency): string {
+  const [y, m, d] = date.split('-').map(Number);
+  const dt = new Date(Date.UTC(y!, m! - 1, d!));
+  if (frequency === 'weekly') dt.setUTCDate(dt.getUTCDate() + 7);
+  else if (frequency === 'biweekly') dt.setUTCDate(dt.getUTCDate() + 14);
+  else if (frequency === 'monthly') dt.setUTCMonth(dt.getUTCMonth() + 1);
+  else if (frequency === 'bimonthly') dt.setUTCMonth(dt.getUTCMonth() + 2);
+  return dt.toISOString().slice(0, 10);
+}
 
 /** Table tabs. Each maps to a ChargesQuery of the contract. */
 export type ChargeFilter = 'all' | 'pending' | 'overdue' | 'paid' | 'cancelled';
@@ -259,9 +348,7 @@ export function validateNewCustomer(input: NewCustomerInput): CustomerFieldError
     errors.phone = `Escribe un teléfono de ${MX_PHONE_DIGITS} dígitos.`;
   }
 
-  if (!normalized.email) {
-    errors.email = 'Ingresa el correo del cliente.';
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized.email)) {
+  if (normalized.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized.email)) {
     errors.email = 'Escribe un correo válido.';
   }
 

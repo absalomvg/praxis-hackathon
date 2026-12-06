@@ -31,6 +31,7 @@ type Dependencies struct {
 	PaymentVendors paymentsdomain.VendorSource
 	Collector      paymentsdomain.Collector
 	Links          paymentsdomain.Links
+	WebhookSecret  string
 	Banks          onbdomain.BankRegistrar
 	Hasher         accdomain.PINHasher
 	Mailer         accdomain.Mailer
@@ -100,7 +101,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	directory := clients.Register(mux, deps.Clients, deps.ClientVendors, acc.Guard)
 	clientAdapter := onboardingClients{directory: directory}
 	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, acc.Guard)
-	payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, acc.Guard)
+	payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, deps.WebhookSecret, acc.Guard)
 	dashboard.Register(mux, dashboard.NewOnboardingSource(onb.Reader), acc.Guard)
 
 	if err := seedDemo(context.Background(), acc.Demo, onb.Seed); err != nil {

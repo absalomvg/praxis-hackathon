@@ -1,7 +1,9 @@
 import { useId, useState, type FormEvent } from 'react';
 import type {
+  DashboardChargeDto,
   DashboardProfileDto,
   OnboardingField,
+  PaymentMethod,
   UpdateOnboardingProfileRequest,
 } from '@platform/contracts';
 import {
@@ -12,9 +14,19 @@ import {
   normalizeClabe,
 } from '../../../shared/business';
 import { formatMxPhone } from '../domain/dashboard';
+import { CheckIcon, ShieldCheckIcon } from './DashboardIcons';
+import { PrivacyNoticeModal } from './PrivacyNoticeModal';
+
+const CODI_STATUS_LABELS: Record<string, { label: string; tone: 'is-paid' | 'is-pending' | 'is-overdue' }> = {
+  ACTIVE: { label: 'CoDi Activa', tone: 'is-paid' },
+  PROCESSING: { label: 'Validando en Banxico', tone: 'is-pending' },
+  PENDING: { label: 'Activación pendiente', tone: 'is-pending' },
+  ERROR: { label: 'Revisar CLABE', tone: 'is-overdue' },
+};
 
 export interface DemoControls {
   simulateProviderPayment(contractorId?: string): string | null;
+  settleCharge?(contractorId: string, chargeId: string, method?: PaymentMethod): DashboardChargeDto | null;
   simulateConcurrentEdit(chargeId: string, contractorId?: string): void;
   reset(contractorId?: string): void;
   loadDemoData(contractorId?: string): void;
@@ -113,6 +125,13 @@ export function ProfileView({
   const [rfc, setRfc] = useState(profile.business.rfc);
   const [taxRegime, setTaxRegime] = useState(profile.business.taxRegime ?? '');
   const [clabeInput, setClabeInput] = useState('');
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+
+  const codiMeta = profile.business.codiStatus
+    ? CODI_STATUS_LABELS[profile.business.codiStatus] ?? { label: profile.business.codiStatus, tone: 'is-pending' as const }
+    : profile.business.clabeLast4
+      ? { label: 'CLABE registrada', tone: 'is-paid' as const }
+      : { label: 'CLABE pendiente', tone: 'is-pending' as const };
 
   function openEditor() {
     const nextActivity = initialActivitySelection(profile.business.activity);
@@ -218,6 +237,23 @@ export function ProfileView({
           )}
         </div>
       </div>
+
+      <article className="v2-bank-hero-card" aria-label="Cuenta de depósito CoDi">
+        <div className="v2-bank-hero-top">
+          <span className="v2-next-eyebrow">CUENTA DE DEPÓSITO DIRECTO</span>
+          <span className={`db-badge ${codiMeta.tone}`}>
+            <CheckIcon />
+            <span>{codiMeta.label}</span>
+          </span>
+        </div>
+        <strong className="v2-bank-clabe tabular">
+          CLABE {profile.business.clabeLast4 ? `•••• •••• •••• ${profile.business.clabeLast4}` : 'sin capturar'}
+        </strong>
+        <p>
+          Los cobros CoDi® y enlaces de pago se liquidan directamente entre bancos vía Pey / Banxico. Praxis nunca
+          custodia tu dinero.
+        </p>
+      </article>
 
       {profile.onboarding.status === 'incomplete' && !editing && onUpdateProfile && (
         <div className="db-company-box" role="status">
@@ -500,30 +536,49 @@ export function ProfileView({
         </section>
       )}
 
+      <section className="v2-privacy-card" aria-label="Privacidad y cumplimiento legal">
+        <div className="v2-privacy-card-head">
+          <ShieldCheckIcon />
+          <h3>Privacidad y transparencia (LFPDPPP)</h3>
+        </div>
+        <ul className="v2-privacy-points">
+          <li>Sin custodia de fondos: liquidación directa vía CoDi® y SPEI.</li>
+          <li>La interfaz solo muestra los últimos 4 dígitos de tu CLABE bancaria.</li>
+          <li>Derechos ARCO disponibles para contratistas y clientes pagadores.</li>
+        </ul>
+        <div className="db-row-actions">
+          <button type="button" className="db-btn-secondary" onClick={() => setPrivacyOpen(true)}>
+            Ver Aviso de Privacidad integral
+          </button>
+        </div>
+      </section>
+
       {demo && (
-        <section className="db-card db-stack" aria-label="Herramientas de prueba local">
-          <div>
-            <h3>Herramientas de prueba local</h3>
+        <details className="db-card v2-demo-accordion">
+          <summary>Herramientas de prueba (Modo Demo)</summary>
+          <div className="db-stack" style={{ marginTop: '12px' }}>
             <p className="db-muted">
-              Simula notificaciones CoDi o conflictos de concurrencia mientras el módulo de pagos backend está en desarrollo.
+              Utilidades locales para simular confirmaciones de pago CoDi y probar estados de la interfaz.
             </p>
+            <div className="db-row-actions">
+              <button type="button" className="db-btn-primary" onClick={onSimulatePayment}>
+                Simular pago CoDi recibido
+              </button>
+              <button type="button" className="db-btn-secondary" onClick={onSimulateConflict}>
+                Simular edición concurrente
+              </button>
+              <button type="button" className="db-btn-secondary" onClick={onLoadDemo}>
+                Cargar 5 cobros de prueba
+              </button>
+              <button type="button" className="db-btn-ghost" onClick={onResetDemo}>
+                Vaciar datos locales
+              </button>
+            </div>
           </div>
-          <div className="db-row-actions">
-            <button type="button" className="db-btn-primary" onClick={onSimulatePayment}>
-              Simular pago CoDi recibido
-            </button>
-            <button type="button" className="db-btn-secondary" onClick={onSimulateConflict}>
-              Simular conflicto v409
-            </button>
-            <button type="button" className="db-btn-secondary" onClick={onLoadDemo}>
-              Cargar 5 cobros de prueba
-            </button>
-            <button type="button" className="db-btn-ghost" onClick={onResetDemo}>
-              Vaciar datos (ver el primer cobro)
-            </button>
-          </div>
-        </section>
+        </details>
       )}
+
+      <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>
   );
 }

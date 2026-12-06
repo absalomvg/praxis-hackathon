@@ -248,6 +248,8 @@ export interface DashboardProfileDto {
     taxpayerType: TaxpayerType;
     /** Last 4 digits of the deposit CLABE; null when not captured yet. */
     clabeLast4: string | null;
+    /** Pey / Banxico activation status of the deposit account (ACTIVE, PROCESSING, PENDING, ERROR). */
+    codiStatus?: string;
   };
   /** Customer captured in onboarding (`client`): receives the first charge. */
   firstCustomer: { name: string; phone: string; email: string };

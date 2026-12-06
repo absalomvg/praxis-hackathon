@@ -25,6 +25,7 @@ type Input struct {
 type Onboarding struct {
 	ID string `json:"id"`
 	Input
+	CodiStatus string `json:"-"`
 }
 
 // ProfilePatch actualiza de forma parcial el perfil del contratista y su negocio/CLABE.

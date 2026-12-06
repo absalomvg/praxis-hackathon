@@ -25,6 +25,7 @@ interface CustomersViewProps {
   readonly customersData: DashboardCustomersDto;
   readonly summary: DashboardSummaryDto;
   readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
+  readonly initialOpenForm?: boolean;
   readonly onCreateCustomer: (input: NewCustomerInput) => Promise<VendorClientDto>;
   readonly onUpdateCustomer: (customerId: string, input: NewCustomerInput) => Promise<VendorClientDto>;
   readonly onChargeCustomer: (customerId: string) => void;
@@ -77,6 +78,7 @@ export function CustomersView({
   customersData,
   summary,
   customerDetails,
+  initialOpenForm = false,
   onCreateCustomer,
   onUpdateCustomer,
   onChargeCustomer,
@@ -85,7 +87,7 @@ export function CustomersView({
   const [search, setSearch] = useState('');
   const [entityFilter, setEntityFilter] = useState<EntityFilter>('all');
   const [formMode, setFormMode] = useState<{ open: boolean; editingCustomerId: string | null }>({
-    open: false,
+    open: initialOpenForm,
     editingCustomerId: null,
   });
   const [form, setForm] = useState<NewCustomerInput>(() => createEmptyForm('individual'));
@@ -163,7 +165,7 @@ export function CustomersView({
     setFormMode({ open: true, editingCustomerId: row.customerId });
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>, chargeAfter = false) {
     event.preventDefault();
     const cleaned = normalizeNewCustomerInput(form);
     const nextErrors = validateNewCustomer(cleaned);
@@ -173,13 +175,19 @@ export function CustomersView({
     setSaving(true);
     setSubmitError(null);
     try {
+      let savedId: string | null = null;
       if (formMode.editingCustomerId) {
-        await onUpdateCustomer(formMode.editingCustomerId, cleaned);
+        const updated = await onUpdateCustomer(formMode.editingCustomerId, cleaned);
+        savedId = updated.clientId;
       } else {
-        await onCreateCustomer(cleaned);
+        const created = await onCreateCustomer(cleaned);
+        savedId = created.clientId;
       }
       setForm(createEmptyForm('individual'));
       setFormMode({ open: false, editingCustomerId: null });
+      if (chargeAfter && savedId) {
+        onChargeCustomer(savedId);
+      }
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'No fue posible guardar el cliente.');
     } finally {
@@ -199,34 +207,36 @@ export function CustomersView({
     <div className="db-stack">
       <div className="db-section-header">
         <div>
-          <h2>Clientes y saldos</h2>
+          <h2>Directorio de clientes</h2>
           <p className="db-muted">
-            {customersData.counts.overdue} vencidos · {customersData.counts.pending} pendientes · {customersData.counts.upToDate} al día · plan{' '}
-            {summary.customers.plan} ({summary.customers.active}/{summary.customers.limit ?? '∞'})
+            {customersData.customers.length} clientes registrados · {summary.outstanding.customerCount} con saldo pendiente
           </p>
         </div>
         <button
           type="button"
-          className="db-btn-primary"
+          className="db-btn-accent"
           onClick={() => (formMode.open ? setFormMode({ open: false, editingCustomerId: null }) : openNewCustomerForm())}
         >
           {formMode.open ? <XIcon /> : <PlusIcon />}
-          <span>{formMode.open ? 'Cerrar formulario' : 'Registrar cliente'}</span>
+          <span>{formMode.open ? 'Cerrar' : 'Alta exprés'}</span>
         </button>
       </div>
 
       {formMode.open && (
         <form
           className="db-card db-stack"
-          onSubmit={handleSubmit}
+          onSubmit={(event) => void handleSubmit(event, false)}
           noValidate
           aria-label={formMode.editingCustomerId ? 'Editar datos del cliente' : 'Registrar nuevo cliente'}
         >
-          <div>
-            <h3>{formMode.editingCustomerId ? 'Editar ficha del cliente' : 'Nuevo cliente'}</h3>
-            <p className="db-muted">
-              Selecciona si es persona física o persona moral / comercio para capturar los datos necesarios de cobro y facturación.
-            </p>
+          <div className="db-section-header">
+            <div>
+              <h3>{formMode.editingCustomerId ? 'Editar ficha del cliente' : 'Alta exprés de cliente'}</h3>
+              <p className="db-muted">
+                Solo necesitas nombre y teléfono. El correo y los datos fiscales son opcionales.
+              </p>
+            </div>
+            {!formMode.editingCustomerId && <span className="db-badge is-paid">Solo 2 datos</span>}
           </div>
 
           <div className="db-stack" style={{ gap: '8px' }}>
@@ -310,7 +320,7 @@ export function CustomersView({
 
             <div className="form-field db-field-span-2">
               <label htmlFor={`${baseId}-cust-email`}>
-                {isCompany ? 'Correo de pagos o facturación *' : 'Correo electrónico *'}
+                {isCompany ? 'Correo de pagos o facturación (opcional)' : 'Correo electrónico (opcional)'}
               </label>
               <input
                 id={`${baseId}-cust-email`}
@@ -324,7 +334,6 @@ export function CustomersView({
                   setForm((prev) => ({ ...prev, email: event.target.value }));
                   clearError('email');
                 }}
-                required
               />
               {errors.email && (
                 <small id={`${baseId}-cust-email-err`} role="alert" className="field-error">

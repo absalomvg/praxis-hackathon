@@ -10,11 +10,12 @@ import (
 type MemoryRepository struct {
 	mutex    sync.Mutex
 	payments []domain.Payment
+	webhooks map[string]struct{}
 }
 
 // NewMemoryRepository crea el almacén vacío.
 func NewMemoryRepository() *MemoryRepository {
-	return &MemoryRepository{}
+	return &MemoryRepository{webhooks: map[string]struct{}{}}
 }
 
 // Allocate reserva el id del cobro antes de llamar a Pey.
@@ -34,6 +35,55 @@ func (repository *MemoryRepository) Save(payment domain.Payment) (domain.Payment
 	defer repository.mutex.Unlock()
 	repository.payments = append(repository.payments, payment)
 	return payment, nil
+}
+
+// ListByVendor devuelve los cobros guardados de un vendedor, más recientes primero.
+func (repository *MemoryRepository) ListByVendor(vendorID string) ([]domain.Payment, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	result := make([]domain.Payment, 0)
+	for i := len(repository.payments) - 1; i >= 0; i-- {
+		if repository.payments[i].VendorID == vendorID {
+			result = append(result, repository.payments[i])
+		}
+	}
+	return result, nil
+}
+
+// SettleByReference marca como SETTLED el cobro que coincida por peyID o paymentID.
+func (repository *MemoryRepository) SettleByReference(peyID, paymentID, settledAt string) (domain.Payment, bool, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	if settledAt == "" {
+		settledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	for i := range repository.payments {
+		item := repository.payments[i]
+		if (peyID != "" && item.PeyID == peyID) || (paymentID != "" && item.ID == paymentID) {
+			item.Status = "SETTLED"
+			item.SettledAt = settledAt
+			repository.payments[i] = item
+			return item, true, nil
+		}
+	}
+	return domain.Payment{}, false, nil
+}
+
+// RecordWebhook registra el webhook-id de forma idempotente.
+func (repository *MemoryRepository) RecordWebhook(webhookID string) (bool, error) {
+	if webhookID == "" {
+		return false, nil
+	}
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	if repository.webhooks == nil {
+		repository.webhooks = map[string]struct{}{}
+	}
+	if _, exists := repository.webhooks[webhookID]; exists {
+		return true, nil
+	}
+	repository.webhooks[webhookID] = struct{}{}
+	return false, nil
 }
 
 // Stored devuelve los cobros guardados, para las pruebas.

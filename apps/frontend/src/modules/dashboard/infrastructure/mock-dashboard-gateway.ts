@@ -77,7 +77,9 @@ interface StoredCustomer {
   readonly business?: CustomerBusinessDetails;
 }
 
-type StoredCharge = Omit<DashboardChargeDto, 'overdue' | 'editableFields' | 'customerName'>;
+type StoredCharge = Omit<DashboardChargeDto, 'overdue' | 'editableFields' | 'customerName'> & {
+  readonly customerNameOverride?: string;
+};
 
 interface WorkspaceState {
   customers: StoredCustomer[];
@@ -284,6 +286,10 @@ function persistState(contractorId: string, state: WorkspaceState) {
 export interface MockDashboard extends DashboardGateway, PaymentsGateway, CustomersDirectoryGateway {
   /** Simulates the pey webhook paying the oldest pending charge with CoDi. */
   simulateProviderPayment(contractorId?: string): string | null;
+  /** Marks a specific charge as paid via CoDi/Card webhook simulation. */
+  settleCharge(contractorId: string, chargeId: string, method?: PaymentMethod): DashboardChargeDto | null;
+  /** Records a charge created by the real backend /api/payments endpoint into the local ledger. */
+  recordCreatedCharge(contractorId: string, result: CreatedChargeResult): void;
   /** Simulates another device editing a charge, so the next write gets 409. */
   simulateConcurrentEdit(chargeId: string, contractorId?: string): void;
   /** Empties the business: no customers or charges. */
@@ -320,10 +326,11 @@ export function createMockDashboard(): MockDashboard {
   const isOverdue = (charge: StoredCharge) => charge.status === 'pending' && charge.dueDate < today();
 
   function view(state: WorkspaceState, charge: StoredCharge): DashboardChargeDto {
+    const { customerNameOverride, ...rest } = charge;
     return {
-      ...charge,
+      ...rest,
       tags: [...charge.tags],
-      customerName: customerName(state, charge.customerId),
+      customerName: customerNameOverride?.trim() || customerName(state, charge.customerId),
       overdue: isOverdue(charge),
       editableFields: [...EDITABLE_FIELDS[charge.status]],
     };
@@ -608,15 +615,18 @@ export function createMockDashboard(): MockDashboard {
 
     async createCharge(contractorId, input: NewChargeInput): Promise<CreatedChargeResult> {
       const state = getState(contractorId);
-      if (!state.customers.some((customer) => customer.customerId === input.customerId)) {
-        fail(404, MESSAGES.customerNotFound);
-      }
       const nextSequence = state.sequence + 1;
       const chargeId = `ch_${String(nextSequence).padStart(3, '0')}`;
+      const resolvedCustomerId = input.customerId || 'walkin';
+      const resolvedName =
+        input.clientName?.trim() ||
+        state.customers.find((customer) => customer.customerId === resolvedCustomerId)?.name ||
+        'Cliente mostrador';
       const created: StoredCharge = {
         chargeId,
         version: 1,
-        customerId: input.customerId,
+        customerId: resolvedCustomerId,
+        customerNameOverride: resolvedName,
         concept: input.concept.trim(),
         amountCents: input.amountCents,
         dueDate: input.dueDate,
@@ -639,12 +649,64 @@ export function createMockDashboard(): MockDashboard {
       return {
         charge: view(nextState, created),
         method: input.method,
+        simulated: true,
         ...(input.method === 'PAYMENT_LINK'
           ? { paymentLinkUrl: `https://pay.praxis-demo.mx/c/${chargeId}` }
           : input.method === 'CODI_QR'
-            ? { codiQrString: `CODI://pay/${contractorId}/${chargeId}/${input.amountCents}` }
+            ? {
+                codiQrString: JSON.stringify({
+                  TYP: 19,
+                  v: { DEV: 'praxis-v2-demo' },
+                  ic: {
+                    IDC: chargeId,
+                    SER: 0,
+                    ENC: `${contractorId}:${input.amountCents}`,
+                    CON: input.concept.trim(),
+                    AMO: Number((input.amountCents / 100).toFixed(2)),
+                  },
+                }),
+              }
             : {}),
       };
+    },
+
+    recordCreatedCharge(contractorId, result) {
+      const state = getState(contractorId);
+      if (state.charges.some((item) => item.chargeId === result.charge.chargeId)) return;
+      const stored: StoredCharge = {
+        chargeId: result.charge.chargeId,
+        version: result.charge.version,
+        customerId: result.charge.customerId || 'walkin',
+        customerNameOverride: result.charge.customerName,
+        concept: result.charge.concept,
+        amountCents: result.charge.amountCents,
+        dueDate: result.charge.dueDate,
+        status: result.charge.status,
+        createdAt: result.charge.createdAt,
+        updatedAt: result.charge.updatedAt,
+        paidAt: result.charge.paidAt,
+        paymentMethod: result.charge.paymentMethod,
+        cancelledAt: result.charge.cancelledAt,
+        reminderCount: result.charge.reminderCount,
+        note: result.charge.note,
+        tags: [...result.charge.tags],
+      };
+      saveState(contractorId, {
+        ...state,
+        charges: [stored, ...state.charges],
+      });
+    },
+
+    settleCharge(contractorId, chargeId, method: PaymentMethod = 'codi') {
+      const state = getState(contractorId);
+      const target = state.charges.find((item) => item.chargeId === chargeId);
+      if (!target) return null;
+      return saveCharge(contractorId, {
+        ...target,
+        status: 'paid',
+        paymentMethod: method,
+        paidAt: now(),
+      });
     },
 
     async sendReminder(contractorId, chargeId) {

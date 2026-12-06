@@ -1,0 +1,184 @@
+package presentation
+
+import (
+	"contractors-platform/backend/internal/modules/payments/domain"
+	"contractors-platform/backend/internal/platform/access"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// List devuelve los cobros guardados del contratista autenticado.
+func (handler *Handler) List(ledger domain.PaymentLedger) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		principal, ok := access.PrincipalFrom(request.Context())
+		if !ok || principal.ContractorID == "" {
+			writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": "Inicia sesión para consultar tus cobros."})
+			return
+		}
+		if ledger == nil {
+			writeJSON(writer, http.StatusOK, map[string]any{"payments": []domain.View{}})
+			return
+		}
+		items, err := ledger.ListByVendor(principal.ContractorID)
+		if err != nil {
+			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+			return
+		}
+		views := make([]domain.View, 0, len(items))
+		for _, item := range items {
+			views = append(views, domain.Present(item))
+		}
+		writeJSON(writer, http.StatusOK, map[string]any{"payments": views})
+	}
+}
+
+type peyWebhookEnvelope struct {
+	Type              string            `json:"type"`
+	Status            string            `json:"status"`
+	ID                string            `json:"id"`
+	CodiQRID          string            `json:"codiQrId"`
+	TransactionID     string            `json:"transactionId"`
+	PaymentLinkID     string            `json:"paymentLinkId"`
+	ClientReferenceID string            `json:"clientReferenceId"`
+	Metadata          map[string]string `json:"metadata"`
+}
+
+// PeyWebhook recibe notificaciones firmadas (Standard Webhooks) de api.pey.mx
+// y concilia cobros CoDi QR, CoDi Push y Payment Links de forma idempotente.
+func PeyWebhook(ledger domain.PaymentLedger, secret string) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
+		rawBody, err := io.ReadAll(request.Body)
+		if err != nil {
+			writeJSON(writer, http.StatusBadRequest, map[string]string{"message": "No fue posible leer la notificación."})
+			return
+		}
+
+		webhookID := strings.TrimSpace(request.Header.Get("webhook-id"))
+		timestamp := strings.TrimSpace(request.Header.Get("webhook-timestamp"))
+		signature := strings.TrimSpace(request.Header.Get("webhook-signature"))
+
+		if secret != "" {
+			if !verifyStandardWebhook(secret, webhookID, timestamp, rawBody, signature) {
+				writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": "Firma de webhook inválida."})
+				return
+			}
+		}
+
+		var event peyWebhookEnvelope
+		if err := json.Unmarshal(rawBody, &event); err != nil {
+			writeJSON(writer, http.StatusBadRequest, map[string]string{"message": domain.JSONMessage()})
+			return
+		}
+
+		if ledger != nil && webhookID != "" {
+			duplicate, err := ledger.RecordWebhook(webhookID)
+			if err != nil {
+				writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+				return
+			}
+			if duplicate {
+				writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
+				return
+			}
+		}
+
+		if ledger == nil {
+			writeJSON(writer, http.StatusOK, map[string]any{"status": "ignored"})
+			return
+		}
+
+		peyRef, internalRef, shouldSettle := resolveSettlementTarget(event)
+		if !shouldSettle {
+			writeJSON(writer, http.StatusOK, map[string]any{"status": "acknowledged", "type": event.Type})
+			return
+		}
+
+		settled, matched, err := ledger.SettleByReference(peyRef, internalRef, time.Now().UTC().Format(time.RFC3339Nano))
+		if err != nil {
+			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+			return
+		}
+		if !matched {
+			writeJSON(writer, http.StatusOK, map[string]any{"status": "unmatched", "type": event.Type})
+			return
+		}
+		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "payment": domain.Present(settled)})
+	}
+}
+
+func resolveSettlementTarget(event peyWebhookEnvelope) (peyRef string, internalRef string, shouldSettle bool) {
+	metaID := ""
+	if event.Metadata != nil {
+		metaID = strings.TrimSpace(event.Metadata["paymentId"])
+	}
+	switch event.Type {
+	case "codi.qr.payment_received":
+		ref := firstNonEmpty(event.CodiQRID, event.TransactionID, event.ID)
+		return ref, firstNonEmpty(event.ClientReferenceID, metaID), true
+	case "codi.pn.payment_received":
+		ref := firstNonEmpty(event.TransactionID, event.ID)
+		return ref, firstNonEmpty(event.ClientReferenceID, metaID), true
+	case "payment_link.status_updated":
+		st := strings.ToLower(strings.TrimSpace(event.Status))
+		if st != "paid" && st != "settled" {
+			return "", "", false
+		}
+		ref := firstNonEmpty(event.PaymentLinkID, event.ID)
+		return ref, firstNonEmpty(event.ClientReferenceID, metaID), true
+	default:
+		return "", "", false
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if trimmed := strings.TrimSpace(value); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+func verifyStandardWebhook(secret, webhookID, timestamp string, body []byte, signatureHeader string) bool {
+	if webhookID == "" || timestamp == "" || signatureHeader == "" {
+		return false
+	}
+	key := decodeWebhookSecret(secret)
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(webhookID))
+	mac.Write([]byte("."))
+	mac.Write([]byte(timestamp))
+	mac.Write([]byte("."))
+	mac.Write(body)
+	expected := mac.Sum(nil)
+
+	for _, token := range strings.Fields(signatureHeader) {
+		parts := strings.SplitN(token, ",", 2)
+		if len(parts) != 2 || parts[0] != "v1" {
+			continue
+		}
+		provided, err := base64.StdEncoding.DecodeString(parts[1])
+		if err != nil {
+			continue
+		}
+		if hmac.Equal(provided, expected) {
+			return true
+		}
+	}
+	return false
+}
+
+func decodeWebhookSecret(secret string) []byte {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(secret), "whsec_")
+	if decoded, err := base64.StdEncoding.DecodeString(trimmed); err == nil && len(decoded) > 0 {
+		return decoded
+	}
+	return []byte(trimmed)
+}

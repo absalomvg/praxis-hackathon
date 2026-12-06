@@ -1,164 +1,215 @@
-body { margin: 0; background: #f4fcfc; color: #151d2d; font-family: system-ui, -apple-system, sans-serif; }
-main { max-width: 1120px; margin: 2.5rem auto; padding: 0 1.25rem 4rem; }
-section { background: white; padding: 1.75rem; border-radius: 16px; border: 1px solid #e2e8f0; }
-li { margin: .5rem 0; }
-button { cursor: pointer; padding: .55rem .95rem; font: inherit; border-radius: 999px; border: 1px solid transparent; }
-section + section { margin-top: 1.75rem; }
-.tabular { font-variant-numeric: tabular-nums; }
-.text-right { text-align: right; }
-.text-center { text-align: center; }
+body {
+  margin: 0;
+  background: #f4f8f9;
+  color: #0f172a;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
 
-.app-onboarding-topbar { max-width: 780px; margin: 0 auto 1rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.app-onboarding-topbar h1 { margin: 0; font-size: 1.5rem; }
-.app-account-meta { margin: .2rem 0 0; font-size: .88rem; color: #475569; }
-.app-topbar-actions { display: flex; align-items: center; gap: .6rem; }
-.app-topbar-btn { background: #fff; color: #151d2d; border: 1.5px solid #64748b; font-size: .85rem; font-weight: 600; }
-.app-topbar-btn:hover { background: #f8fafc; border-color: #151d2d; }
-.app-topbar-link { background: transparent; color: #315eaf; font-size: .85rem; font-weight: 700; text-decoration: underline; }
+main {
+  max-width: 1240px;
+  margin: 1.5rem auto;
+  padding: 0 1.25rem 3.5rem;
+}
 
-.onboarding-fields { border: 0; margin: 0 0 2rem; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.onboarding-fields legend { padding: 0 0 .9rem; font-weight: 600; font-size: 1.05rem; }
-.onboarding-section-description { display: block; margin-top: .2rem; font-weight: 400; font-size: .9rem; color: #64748b; }
-.field-hint { font-size: .8rem; color: #64748b; }
-.form-field { display: flex; flex-direction: column; gap: .4rem; }
-.form-field input, .form-field select { min-width: 0; border: 1px solid #cbd5e1; border-radius: 10px; padding: .65rem .8rem; font: inherit; background: #fff; }
-.form-field input:focus-visible, .form-field select:focus-visible, button:focus-visible { outline: 3px solid #5170ad; outline-offset: 2px; }
-.form-field input[aria-invalid="true"] { border-color: #a51c30; }
-.field-error { color: #a51c30; }
-button:disabled { cursor: wait; }
+section {
+  background: white;
+  padding: 1.75rem;
+  border-radius: 16px;
+  border: 1px solid #dce4ec;
+}
 
-/* Workspace & Prototype Toolbar */
-.praxis-workspace { padding: 0; overflow: hidden; background: #f4fcfc; }
-.praxis-toolbar { background: #151d2d; color: #fff; padding: .75rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
-.praxis-toolbar-group { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
-.praxis-toolbar-label { font-size: .78rem; color: #cbd5e1; font-weight: 600; }
-.praxis-pill-toggle { display: inline-flex; background: #0f172a; padding: .15rem; border-radius: 999px; border: 1px solid #334155; }
-.praxis-pill-toggle button { background: transparent; color: #cbd5e1; font-size: .75rem; padding: .35rem .75rem; font-weight: 600; }
-.praxis-pill-toggle button.active { background: #9bea73; color: #163505; font-weight: 700; }
-.praxis-nav-pill { background: #1e293b; color: #e2e8f0; font-size: .75rem; padding: .35rem .75rem; font-weight: 600; }
-.praxis-nav-pill.active { background: #9bea73; color: #163505; font-weight: 700; }
-.praxis-select-compact { background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: .35rem .6rem; font-size: .75rem; }
-.praxis-btn-webhook { background: rgba(16, 185, 129, 0.2); border: 1px solid rgba(52, 211, 153, 0.45); color: #a7f3d0; font-size: .75rem; font-weight: 700; padding: .35rem .75rem; }
+li {
+  margin: 0.45rem 0;
+}
 
-.praxis-toast { margin: .75rem 1.25rem 0; background: #151d2d; color: #fff; padding: .65rem 1rem; border-radius: 12px; display: flex; align-items: center; gap: .5rem; font-size: .85rem; font-weight: 600; }
+button {
+  cursor: pointer;
+  padding: 0.55rem 0.95rem;
+  font: inherit;
+  border-radius: 999px;
+  border: 1px solid transparent;
+}
 
-/* Device Frames (Desktop vs Mobile 390x844) */
-.praxis-desktop-frame { display: flex; flex-direction: column; }
-.praxis-stage-mobile-wrapper { background: #0f172a; padding: 1.25rem .5rem; display: flex; justify-content: center; }
-.praxis-phone-frame { width: 390px; max-width: 100%; height: 844px; background: #f4fcfc; border-radius: 42px; border: 10px solid #1e293b; box-shadow: 0 20px 50px rgba(0,0,0,.5); display: flex; flex-direction: column; overflow: hidden; }
-.praxis-phone-statusbar { background: #fff; padding: .45rem 1.25rem; display: flex; align-items: center; justify-content: space-between; font-size: .7rem; font-weight: 700; border-bottom: 1px solid #f1f5f9; }
-.praxis-phone-notch { width: 72px; height: 14px; border-radius: 999px; background: #0f172a; display: inline-block; }
+section + section {
+  margin-top: 1.5rem;
+}
 
-.praxis-app-header { background: #fff; border-bottom: 1px solid #e2e8f0; padding: .9rem 1.25rem; display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
-.praxis-brand { display: flex; align-items: center; gap: .65rem; }
-.praxis-avatar { width: 36px; height: 36px; border-radius: 12px; background: #151d2d; color: #9bea73; font-weight: 800; display: flex; align-items: center; justify-content: center; }
-.praxis-brand-title { display: flex; align-items: center; gap: .45rem; font-size: .95rem; }
-.praxis-brand-sub { font-size: .75rem; color: #64748b; }
-.praxis-clabe-pill { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; border-radius: 999px; padding: .1rem .5rem; font-size: .7rem; font-weight: 700; }
-.praxis-header-actions { display: flex; align-items: center; gap: .45rem; }
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
 
-.praxis-stage-body { padding: 1.25rem; flex: 1; overflow-y: auto; }
-.praxis-stack { display: flex; flex-direction: column; gap: 1rem; }
+.text-right {
+  text-align: right;
+}
 
-.praxis-first-charge-banner { background: #151d2d; color: #fff; border-radius: 16px; padding: 1rem 1.25rem; margin-bottom: 1rem; display: flex; flex-direction: column; gap: .75rem; }
-.praxis-first-charge-banner h3 { margin: .25rem 0; font-size: 1rem; }
-.praxis-first-charge-banner p { margin: 0; font-size: .82rem; color: #cbd5e1; }
-.praxis-banner-tag { display: inline-block; background: #9bea73; color: #163505; font-size: .7rem; font-weight: 800; padding: .15rem .55rem; border-radius: 999px; }
-.praxis-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.text-center {
+  text-align: center;
+}
 
-/* Buttons */
-.praxis-btn-primary { background: #151d2d; color: #fff; font-weight: 700; font-size: .8rem; }
-.praxis-btn-secondary { background: #f1f5f9; color: #1e293b; border: 1px solid #cbd5e1; font-weight: 600; font-size: .8rem; }
-.praxis-btn-accent { background: #9bea73; color: #163505; font-weight: 800; font-size: .82rem; text-decoration: none; display: inline-block; padding: .6rem 1rem; border-radius: 999px; }
-.praxis-btn-outline-light { background: rgba(255,255,255,.12); color: #fff; font-size: .8rem; font-weight: 600; }
-.praxis-btn-close-light { background: transparent; color: #94a3b8; font-size: .85rem; margin-left: auto; }
-.praxis-link-btn { background: none; border: 0; padding: 0; color: #b45309; font-weight: 700; font-size: .78rem; text-decoration: underline; }
+.app-onboarding-topbar {
+  max-width: 780px;
+  margin: 0 auto 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
 
-/* KPI & Cards */
-.praxis-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .9rem; }
-.praxis-kpi-card, .praxis-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 1.1rem; }
-.praxis-kpi-top { display: flex; align-items: center; justify-content: space-between; font-size: .72rem; font-weight: 700; color: #64748b; }
-.praxis-kpi-value { font-size: 1.65rem; font-weight: 800; margin: .4rem 0; color: #151d2d; }
-.praxis-text-amber { color: #d97706; }
-.praxis-kpi-meta { font-size: .76rem; color: #64748b; }
-.praxis-quick-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: .45rem; margin-top: .55rem; }
-.praxis-quick-btn { background: #f4fcfc; border: 1px solid #cbd5e1; border-radius: 12px; padding: .45rem .6rem; font-size: .76rem; font-weight: 700; color: #151d2d; text-align: left; }
+.app-onboarding-topbar h1 {
+  margin: 0;
+  font-size: 1.5rem;
+}
 
-/* Badges */
-.praxis-badge { display: inline-flex; align-items: center; gap: .25rem; padding: .18rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 700; }
-.praxis-badge-paid { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-.praxis-badge-pending { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
-.praxis-badge-expired { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
-.praxis-badge-cancelled { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+.app-account-meta {
+  margin: 0.2rem 0 0;
+  font-size: 0.88rem;
+  color: #475569;
+}
 
-/* Table & Filters */
-.praxis-table-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
-.praxis-table-header h3 { margin: 0; font-size: 1.05rem; }
-.praxis-muted { margin: .2rem 0 0; font-size: .8rem; color: #64748b; }
-.praxis-search-input { border: 1px solid #cbd5e1; border-radius: 999px; padding: .45rem .85rem; font-size: .8rem; min-width: 210px; }
-.praxis-filter-bar { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: .85rem; }
-.praxis-filter-pill { background: #f1f5f9; color: #475569; font-size: .76rem; font-weight: 700; padding: .35rem .8rem; }
-.praxis-filter-pill.active { background: #151d2d; color: #fff; }
-.praxis-table-scroll { overflow-x: auto; }
-.praxis-table { width: 100%; border-collapse: collapse; font-size: .84rem; }
-.praxis-table th { text-align: left; font-size: .7rem; text-transform: uppercase; color: #64748b; padding: .65rem .75rem; border-bottom: 1px solid #e2e8f0; background: #f8fafc; }
-.praxis-table td { padding: .75rem; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
-.praxis-subcell { font-size: .74rem; color: #64748b; margin-top: .15rem; }
-.praxis-row-actions { display: inline-flex; flex-wrap: wrap; gap: .35rem; }
-.praxis-action-btn { background: #f1f5f9; color: #1e293b; font-size: .72rem; font-weight: 700; padding: .3rem .65rem; }
-.praxis-action-btn.warn { background: #fffbeb; color: #92400e; border: 1px solid #fde68a; }
-.praxis-action-btn.ok { background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
-.praxis-settled-text { font-size: .76rem; font-weight: 700; color: #047857; }
+.app-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
 
-/* Mobile Card List */
-.praxis-mobile-cards { display: flex; flex-direction: column; gap: .65rem; }
-.praxis-mobile-card { border: 1px solid #e2e8f0; border-radius: 14px; padding: .8rem; background: #f8fafc; }
-.praxis-mobile-card-top { display: flex; justify-content: space-between; gap: .5rem; }
-.praxis-mobile-card-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; margin-top: .6rem; }
-.praxis-mobile-bottom-nav { background: #fff; border-top: 1px solid #e2e8f0; display: grid; grid-template-columns: repeat(4, 1fr); padding: .4rem; }
-.praxis-mobile-bottom-nav button { background: transparent; font-size: .72rem; font-weight: 600; color: #64748b; padding: .35rem .2rem; }
-.praxis-mobile-bottom-nav button.active { color: #151d2d; font-weight: 800; }
+.app-topbar-btn {
+  background: #fff;
+  color: #0f172a;
+  border: 1.5px solid #64748b;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
 
-/* Clients & Payment Builder */
-.praxis-section-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
-.praxis-clients-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: .85rem; }
-.praxis-client-card { display: flex; flex-direction: column; gap: .7rem; }
-.praxis-client-top { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
-.praxis-client-balances { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; background: #f4fcfc; padding: .6rem; border-radius: 12px; border: 1px solid #e2e8f0; font-size: .78rem; }
-.praxis-client-balances span { display: block; color: #64748b; font-size: .7rem; }
+.app-topbar-btn:hover {
+  background: #f8fafc;
+  border-color: #0f172a;
+}
 
-.praxis-payment-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
-.praxis-stage-tag { font-size: .7rem; font-weight: 800; text-transform: uppercase; color: #5170ad; letter-spacing: .04em; }
-.praxis-chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .35rem; }
-.praxis-chip { background: #f1f5f9; border: 1px solid #cbd5e1; font-size: .72rem; font-weight: 600; padding: .25rem .65rem; }
-.praxis-method-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
-.praxis-method-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: .65rem; text-align: left; display: flex; flex-direction: column; gap: .2rem; }
-.praxis-method-card span { font-size: .7rem; color: #64748b; }
-.praxis-method-card.active { border: 2px solid #151d2d; background: #f4fcfc; }
-.praxis-preview-dark { background: #151d2d; color: #fff; border-radius: 16px; padding: 1rem; display: flex; flex-direction: column; gap: .45rem; }
-.praxis-preview-top { display: flex; justify-content: space-between; font-size: .72rem; color: #cbd5e1; }
-.praxis-preview-amount { font-size: 1.6rem; font-weight: 800; color: #9bea73; }
-.praxis-preview-url { background: rgba(255,255,255,.1); padding: .4rem .6rem; border-radius: 8px; font-size: .72rem; overflow-x: auto; }
-.praxis-qr-box { background: #f4fcfc; border: 1px solid #e2e8f0; border-radius: 16px; padding: 1rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: .45rem; }
-.praxis-qr-box .praxis-preview-amount { color: #151d2d; }
-.praxis-qr-svg { width: 148px; height: 148px; background: #fff; padding: .6rem; border-radius: 12px; border: 1px solid #cbd5e1; }
-.praxis-list { margin: 0; padding-left: 1.1rem; font-size: .84rem; color: #334155; }
-.praxis-profile-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: .75rem; }
+.app-topbar-link {
+  background: transparent;
+  color: #1d4ed8;
+  font-size: 0.85rem;
+  font-weight: 700;
+  text-decoration: underline;
+}
 
-/* Modal */
-.praxis-modal-backdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 50; }
-.praxis-modal { background: #fff; border-radius: 18px; padding: 1.25rem; max-width: 420px; width: 100%; border: 1px solid #e2e8f0; }
-.praxis-modal h4 { margin: 0 0 .5rem; }
+.onboarding-fields {
+  border: 0;
+  margin: 0 0 2rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
 
-@media (max-width: 600px) {
-  .onboarding-fields { grid-template-columns: 1fr; }
-  main { margin-top: 1.25rem; }
-  section { padding: 1.15rem; }
+.onboarding-fields legend {
+  padding: 0 0 0.9rem;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.onboarding-section-description {
+  display: block;
+  margin-top: 0.2rem;
+  font-weight: 400;
+  font-size: 0.9rem;
+  color: #64748b;
+}
+
+.field-hint {
+  font-size: 0.8rem;
+  color: #64748b;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.form-field input,
+.form-field select {
+  min-width: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.65rem 0.8rem;
+  font: inherit;
+  background: #fff;
+}
+
+.form-field input:focus-visible,
+.form-field select:focus-visible,
+button:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.form-field input[aria-invalid='true'] {
+  border-color: #9f1239;
+}
+
+.field-error {
+  color: #9f1239;
+}
+
+button:disabled {
+  cursor: not-allowed;
 }
 
 /* Masked phone input: fixed +52 prefix */
-.masked-input { display: flex; align-items: stretch; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; overflow: hidden; }
-.masked-input:focus-within { outline: 3px solid #5170ad; outline-offset: 2px; }
-.masked-input-prefix { display: flex; align-items: center; padding: 0 .7rem; background: #f1f5f9; color: #475569; border-right: 1px solid #cbd5e1; font-variant-numeric: tabular-nums; }
-.form-field .masked-input input { flex: 1; border: 0; border-radius: 0; outline: none; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-.form-field .masked-input:has(input[aria-invalid="true"]) { border-color: #a51c30; }
+.masked-input {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+
+.masked-input:focus-within {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.masked-input-prefix {
+  display: flex;
+  align-items: center;
+  padding: 0 0.7rem;
+  background: #f1f5f9;
+  color: #475569;
+  border-right: 1px solid #cbd5e1;
+  font-variant-numeric: tabular-nums;
+}
+
+.form-field .masked-input input {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.form-field .masked-input:has(input[aria-invalid='true']) {
+  border-color: #9f1239;
+}
+
+@media (max-width: 720px) {
+  .onboarding-fields {
+    grid-template-columns: 1fr;
+  }
+
+  main {
+    margin: 0 auto;
+    padding: 0 0 2rem;
+  }
+
+  section {
+    padding: 1rem;
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+}

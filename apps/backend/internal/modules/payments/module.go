@@ -8,8 +8,11 @@ import (
 	"net/http"
 )
 
-// Register publica POST /api/payments.
-func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links, guard access.Guard) {
+// Register publica POST /api/payments, GET /api/payments y POST /api/webhooks/pey.
+func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links, webhookSecret string, guard access.Guard) {
 	handler := presentation.New(application.NewCreatePayment(repository, vendors, clients, collector, links))
+	ledger, _ := repository.(domain.PaymentLedger)
 	mux.HandleFunc("POST /api/payments", guard.Session(handler.Create))
+	mux.HandleFunc("GET /api/payments", guard.Session(handler.List(ledger)))
+	mux.HandleFunc("POST /api/webhooks/pey", presentation.PeyWebhook(ledger, webhookSecret))
 }

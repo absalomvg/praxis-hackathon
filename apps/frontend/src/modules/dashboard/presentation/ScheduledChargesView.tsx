@@ -1,0 +1,427 @@
+import { useId, useState, type FormEvent } from 'react';
+import type { CustomerRowDto } from '@platform/contracts';
+import {
+  CONCEPT_MAX_LENGTH,
+  SCHEDULE_CHANNEL_LABELS,
+  SCHEDULE_FREQUENCY_LABELS,
+  customerDisplayLabel,
+  formatDate,
+  formatMxnCents,
+  pesosToCents,
+  todayInMexico,
+  type ClientGroup,
+  type CustomerProfileRecord,
+  type ScheduleDeliveryChannel,
+  type ScheduleFrequency,
+  type ScheduledCharge,
+  type ScheduledChargeInput,
+} from '../domain/dashboard';
+import {
+  BoltIcon,
+  CalendarClockIcon,
+  PlusIcon,
+  RepeatIcon,
+  TrashIcon,
+  XIcon,
+} from './DashboardIcons';
+
+export interface SchedulePrefill {
+  readonly customerId?: string;
+  readonly groupId?: string;
+  readonly concept?: string;
+  readonly amountPesos?: string;
+}
+
+interface ScheduledChargesViewProps {
+  readonly schedules: readonly ScheduledCharge[];
+  readonly customers: readonly CustomerRowDto[];
+  readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
+  readonly groups: readonly ClientGroup[];
+  readonly prefill?: SchedulePrefill | null;
+  readonly onClearPrefill: () => void;
+  readonly onCreateSchedule: (input: ScheduledChargeInput) => void;
+  readonly onToggleSchedule: (scheduleId: string) => void;
+  readonly onRunNow: (schedule: ScheduledCharge) => Promise<void>;
+  readonly onDeleteSchedule: (scheduleId: string) => void;
+}
+
+export function ScheduledChargesView({
+  schedules,
+  customers,
+  customerDetails,
+  groups,
+  prefill,
+  onClearPrefill,
+  onCreateSchedule,
+  onToggleSchedule,
+  onRunNow,
+  onDeleteSchedule,
+}: ScheduledChargesViewProps) {
+  const baseId = useId();
+  const initialTarget = prefill?.groupId
+    ? `group:${prefill.groupId}`
+    : prefill?.customerId
+      ? `client:${prefill.customerId}`
+      : groups[0]
+        ? `group:${groups[0].groupId}`
+        : customers[0]
+          ? `client:${customers[0].customerId}`
+          : '';
+
+  const [formOpen, setFormOpen] = useState(Boolean(prefill));
+  const [targetKey, setTargetKey] = useState(initialTarget);
+  const [title, setTitle] = useState('');
+  const [concept, setConcept] = useState(prefill?.concept || 'Mensualidad');
+  const [amount, setAmount] = useState(prefill?.amountPesos || '500');
+  const [frequency, setFrequency] = useState<ScheduleFrequency>('monthly');
+  const [nextRunDate, setNextRunDate] = useState(todayInMexico());
+  const [runTime, setRunTime] = useState('09:00');
+  const [channel, setChannel] = useState<ScheduleDeliveryChannel>('PAYMENT_LINK_WA');
+  const [error, setError] = useState<string | null>(null);
+  const [runningId, setRunningId] = useState<string | null>(null);
+
+  const nextActive = schedules
+    .filter((s) => s.active)
+    .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate))[0];
+
+  function handleTargetChange(next: string) {
+    setTargetKey(next);
+    if (next.startsWith('group:')) {
+      const grp = groups.find((g) => g.groupId === next.slice(6));
+      if (grp) {
+        setConcept(grp.defaultConcept);
+        setAmount(String(grp.unitAmountCents / 100));
+        if (grp.defaultFrequency) setFrequency(grp.defaultFrequency);
+      }
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amountCents = pesosToCents(amount);
+    if (!targetKey) {
+      setError('Selecciona un cliente o grupo para programar el cobro.');
+      return;
+    }
+    if (!concept.trim()) {
+      setError('Escribe un concepto para el cobro programado.');
+      return;
+    }
+    if (amountCents === null) {
+      setError('Ingresa un monto mayor a $0.00 MXN.');
+      return;
+    }
+    if (!nextRunDate) {
+      setError('Selecciona la fecha del primer envío.');
+      return;
+    }
+
+    const isGroup = targetKey.startsWith('group:');
+    const rawId = targetKey.slice(targetKey.indexOf(':') + 1);
+    const group = isGroup ? groups.find((g) => g.groupId === rawId) : undefined;
+    const client = !isGroup ? customers.find((c) => c.customerId === rawId) : undefined;
+    const targetName = group?.name ?? client?.name ?? 'Destinatario';
+    const memberCount = group ? Math.max(1, group.memberIds.length) : 1;
+
+    onCreateSchedule({
+      title: title.trim() || `${concept.trim()} · ${targetName}`,
+      targetType: isGroup ? 'group' : 'client',
+      targetId: rawId,
+      targetName,
+      memberCount,
+      concept: concept.trim(),
+      unitAmountCents: amountCents,
+      frequency,
+      nextRunDate,
+      runTime,
+      channel,
+    });
+    setFormOpen(false);
+    setTitle('');
+    setError(null);
+    onClearPrefill();
+  }
+
+  async function handleExecuteNow(schedule: ScheduledCharge) {
+    setRunningId(schedule.scheduleId);
+    try {
+      await onRunNow(schedule);
+    } finally {
+      setRunningId(null);
+    }
+  }
+
+  return (
+    <div className="db-stack">
+      <div className="db-section-header">
+        <div>
+          <h2>Cobros programados</h2>
+          <p className="db-muted">Envío automático por Payment Link, CoDi Push o aviso WhatsApp.</p>
+        </div>
+        <button
+          type="button"
+          className="db-btn-accent"
+          onClick={() => {
+            setFormOpen((open) => !open);
+            setError(null);
+          }}
+        >
+          {formOpen ? <XIcon /> : <PlusIcon />}
+          <span>{formOpen ? 'Cerrar' : 'Programar cobro'}</span>
+        </button>
+      </div>
+
+      {nextActive && (
+        <article className="v2-next-schedule-card v2-next-schedule-wide">
+          <div>
+            <div className="v2-next-schedule-head">
+              <span className="v2-next-eyebrow">PRÓXIMO ENVÍO AUTOMÁTICO</span>
+              <span className="v2-dark-pill">{SCHEDULE_FREQUENCY_LABELS[nextActive.frequency]}</span>
+            </div>
+            <strong>
+              {formatDate(nextActive.nextRunDate)} · {nextActive.runTime} hrs — {nextActive.title}
+            </strong>
+            <p>
+              {nextActive.targetType === 'group'
+                ? `Grupo ${nextActive.targetName} (${nextActive.memberCount} clientes)`
+                : nextActive.targetName}{' '}
+              · <span className="tabular">{formatMxnCents(nextActive.totalAmountCents)}</span> vía{' '}
+              {SCHEDULE_CHANNEL_LABELS[nextActive.channel]}
+            </p>
+          </div>
+          <CalendarClockIcon />
+        </article>
+      )}
+
+      {formOpen && (
+        <form className="db-card db-stack" onSubmit={handleSubmit} noValidate aria-label="Nuevo cobro programado">
+          <div>
+            <h3>Programar envío automático</h3>
+            <p className="db-muted">Elige un cliente o grupo, la periodicidad y el canal de entrega.</p>
+          </div>
+
+          <div className="db-form-grid">
+            <div className="form-field db-field-full">
+              <label htmlFor={`${baseId}-target`}>Destinatario (cliente o grupo) *</label>
+              <select
+                id={`${baseId}-target`}
+                value={targetKey}
+                onChange={(e) => handleTargetChange(e.target.value)}
+              >
+                <option value="">Selecciona cliente o grupo…</option>
+                {groups.length > 0 && (
+                  <optgroup label="Grupos de cobro">
+                    {groups.map((grp) => (
+                      <option key={grp.groupId} value={`group:${grp.groupId}`}>
+                        Grupo: {grp.name} ({grp.memberIds.length} clientes · {formatMxnCents(grp.unitAmountCents)} c/u)
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {customers.length > 0 && (
+                  <optgroup label="Clientes individuales">
+                    {customers.map((row) => {
+                      const detail = customerDetails[row.customerId];
+                      return (
+                        <option key={row.customerId} value={`client:${row.customerId}`}>
+                          {detail ? customerDisplayLabel(detail) : row.name}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                )}
+              </select>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${baseId}-concept`}>Concepto *</label>
+              <input
+                id={`${baseId}-concept`}
+                maxLength={CONCEPT_MAX_LENGTH}
+                value={concept}
+                onChange={(e) => setConcept(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${baseId}-amount`}>Monto por cliente (MXN) *</label>
+              <input
+                id={`${baseId}-amount`}
+                type="number"
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${baseId}-freq`}>Frecuencia</label>
+              <select
+                id={`${baseId}-freq`}
+                value={frequency}
+                onChange={(e) => setFrequency(e.target.value as ScheduleFrequency)}
+              >
+                {Object.entries(SCHEDULE_FREQUENCY_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${baseId}-channel`}>Canal de entrega</label>
+              <select
+                id={`${baseId}-channel`}
+                value={channel}
+                onChange={(e) => setChannel(e.target.value as ScheduleDeliveryChannel)}
+              >
+                {Object.entries(SCHEDULE_CHANNEL_LABELS).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${baseId}-date`}>Próximo envío *</label>
+              <input
+                id={`${baseId}-date`}
+                type="date"
+                min={todayInMexico()}
+                value={nextRunDate}
+                onChange={(e) => setNextRunDate(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={`${baseId}-time`}>Hora de envío</label>
+              <input
+                id={`${baseId}-time`}
+                type="time"
+                value={runTime}
+                onChange={(e) => setRunTime(e.target.value)}
+              />
+            </div>
+
+            <div className="form-field db-field-full">
+              <label htmlFor={`${baseId}-title`}>Etiqueta interna (opcional)</label>
+              <input
+                id={`${baseId}-title`}
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ej. Mensualidad Pilates · Día 1"
+              />
+            </div>
+          </div>
+
+          {error && (
+            <p role="alert" className="db-error-banner">
+              {error}
+            </p>
+          )}
+
+          <div className="db-row-actions">
+            <button type="submit" className="db-btn-accent">
+              <CalendarClockIcon />
+              <span>Guardar programación</span>
+            </button>
+            <button
+              type="button"
+              className="db-btn-secondary"
+              onClick={() => {
+                setFormOpen(false);
+                onClearPrefill();
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </form>
+      )}
+
+      {schedules.length === 0 ? (
+        <div className="db-card db-empty-state">
+          <strong>Aún no tienes cobros programados</strong>
+          <p className="db-muted">
+            Programa mensualidades, igualas o cobros futuros a clientes y grupos para evitar olvidos.
+          </p>
+          <button type="button" className="db-btn-accent" onClick={() => setFormOpen(true)}>
+            <PlusIcon />
+            <span>Programar primer cobro</span>
+          </button>
+        </div>
+      ) : (
+        <div className="v2-cards-grid">
+          {schedules.map((item) => {
+            const busy = runningId === item.scheduleId;
+            return (
+              <article key={item.scheduleId} className={`db-card v2-schedule-card${item.active ? '' : ' is-paused'}`}>
+                <div className="v2-group-top">
+                  <div>
+                    <h3>{item.title}</h3>
+                    <p className="db-muted">
+                      {item.targetType === 'group'
+                        ? `Grupo: ${item.targetName} (${item.memberCount} clientes)`
+                        : `Cliente: ${item.targetName}`}
+                    </p>
+                  </div>
+                  <strong className="v2-schedule-amount tabular">{formatMxnCents(item.totalAmountCents)}</strong>
+                </div>
+
+                <div className="v2-schedule-badges">
+                  <span className="v2-badge-purple">
+                    <RepeatIcon />
+                    <span>{SCHEDULE_FREQUENCY_LABELS[item.frequency]}</span>
+                  </span>
+                  <span className="v2-badge-info">{SCHEDULE_CHANNEL_LABELS[item.channel]}</span>
+                  <span className={`db-badge ${item.active ? 'is-paid' : 'is-cancelled'}`}>
+                    {item.active ? 'Activo' : 'Pausado'}
+                  </span>
+                </div>
+
+                <div className="v2-schedule-footer">
+                  <span className="db-muted">
+                    Siguiente: <strong>{formatDate(item.nextRunDate)} · {item.runTime} hrs</strong>
+                  </span>
+                  <div className="v2-schedule-actions">
+                    <button
+                      type="button"
+                      className="db-action-btn is-ok"
+                      disabled={busy}
+                      onClick={() => void handleExecuteNow(item)}
+                    >
+                      <BoltIcon />
+                      <span>{busy ? 'Enviando…' : 'Enviar ya'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="db-action-btn"
+                      onClick={() => onToggleSchedule(item.scheduleId)}
+                    >
+                      {item.active ? 'Pausar' : 'Activar'}
+                    </button>
+                    <button
+                      type="button"
+                      className="db-action-btn v2-danger-text"
+                      aria-label={`Eliminar programación ${item.title}`}
+                      onClick={() => onDeleteSchedule(item.scheduleId)}
+                    >
+                      <TrashIcon />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

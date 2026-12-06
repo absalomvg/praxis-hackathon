@@ -28,6 +28,7 @@ func (source *OnboardingSource) FindContractor(_ context.Context, id string) (do
 		RFC:              record.RFC,
 		TaxRegime:        record.TaxRegime,
 		CLABE:            record.CLABE,
+		CodiStatus:       record.CodiStatus,
 		FirstCustomer:    domain.FirstCustomer{Name: record.Client.Name, Phone: record.Client.Phone, Email: record.Client.Email},
 	}, nil
 }

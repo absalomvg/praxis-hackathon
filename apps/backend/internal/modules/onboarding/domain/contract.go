@@ -209,6 +209,7 @@ func View(user User) Onboarding {
 			RFC:              user.RFC,
 			CLABE:            user.CLABE,
 		},
+		CodiStatus: user.CodiStatus,
 	}
 }
 

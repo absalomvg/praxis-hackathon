@@ -46,9 +46,9 @@ func Allow(client Client) map[string]string {
 	} else if len(digits(client.Phone)) != definitions.PhoneDigits {
 		fieldErrors[definitions.FieldPhone] = definitions.MessagePhone
 	}
-	if client.Email == "" {
+	if client.FromOnboarding && client.Email == "" {
 		fieldErrors[definitions.FieldEmail] = definitions.MessageRequired
-	} else if !emailAllowed(client.Email) {
+	} else if client.Email != "" && !emailAllowed(client.Email) {
 		fieldErrors[definitions.FieldEmail] = definitions.MessageEmail
 	}
 	if client.EntityType == definitions.EntityCompany && client.LegalName == "" {
