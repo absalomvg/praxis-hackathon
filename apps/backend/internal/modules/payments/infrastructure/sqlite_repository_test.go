@@ -19,6 +19,11 @@ func TestVendorPortReadsOnboardingRowsAndPaymentReopens(t *testing.T) {
 	if _, err := onboardinginfra.NewSQLiteRepository(vendors); err != nil {
 		t.Fatal(err)
 	}
+	for _, id := range []string{"vendor-1", "vendor-no-bank"} {
+		if _, err := vendors.Exec(`INSERT INTO vendors (id, name, profession) VALUES (?, ?, ?)`, id, "Ana", "Electricista"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err := vendors.Exec(`INSERT INTO bank_accounts (vendor_id, clabe, codi_status, bank_account_id) VALUES (?, ?, ?, ?)`,
 		"vendor-1", "002010077777777771", "ACTIVE", "bank-vendor-1"); err != nil {
 		t.Fatal(err)
@@ -31,6 +36,9 @@ func TestVendorPortReadsOnboardingRowsAndPaymentReopens(t *testing.T) {
 	}
 	if _, found, err := source.Account("missing"); err != nil || found {
 		t.Fatalf("missing vendor: found=%v err=%v", found, err)
+	}
+	if account, found, err := source.Account("vendor-no-bank"); err != nil || !found || account.BankAccountID != "" || domain.AccountReady(account) {
+		t.Fatalf("vendor without bank row must be found but not ready: found=%v err=%v %+v", found, err, account)
 	}
 
 	paymentsPath := filepath.Join(dir, "payments.db")
