@@ -2809,6 +2809,7 @@
           "amountCents",
           "method",
           "status",
+          "version",
           "reminderCount",
           "createdAt"
         ],
@@ -2855,10 +2856,9 @@
             "enum": [
               "PENDING_PAYMENT",
               "SETTLED",
-              "UNDERPAID",
-              "EXPIRED",
               "CANCELLED"
-            ]
+            ],
+            "description": "Label of the stored charge status (pending / paid / cancelled). An expired QR does not change it: see `attempt.status`."
           },
           "paymentLinkUrl": {
             "type": "string"
@@ -2875,12 +2875,49 @@
           "reminderCount": {
             "type": "integer"
           },
+          "lastReminderAt": {
+            "type": "string",
+            "description": "When the last reminder was recorded."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Grows with every change to the charge; send it back on edits to detect conflicts."
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": ["codi", "card", "cash", "transfer", "other"],
+            "description": "How the charge was paid. Present only once it is paid."
+          },
+          "attempt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "status", "createdAt"],
+            "description": "Current Pey request for this charge. A charge outlives its attempts: an expired QR leaves the charge pending (still owed).",
+            "properties": {
+              "method": { "type": "string", "enum": ["PAYMENT_LINK", "CODI_QR", "CODI_PUSH"] },
+              "status": {
+                "type": "string",
+                "enum": ["active", "expired", "superseded", "paid"],
+                "description": "`expired` is derived from `expiresAt`. `paymentLinkUrl` / `codiQr*` are only returned while the attempt is `active` and the charge is pending."
+              },
+              "expiresAt": { "type": "string", "description": "End of validity in Pey (CoDi QR / direct charge: 360 s). Omitted for payment links." },
+              "createdAt": { "type": "string" }
+            }
+          },
           "createdAt": {
+            "type": "string"
+          },
+          "updatedAt": {
             "type": "string"
           },
           "settledAt": {
             "type": "string",
-            "description": "Set when a Pey webhook settles the charge."
+            "description": "When the charge was paid (Pey webhook or manual payment)."
+          },
+          "cancelledAt": {
+            "type": "string",
+            "description": "When the business cancelled the charge."
           }
         }
       },

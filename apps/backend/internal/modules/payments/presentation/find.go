@@ -27,3 +27,20 @@ func Find(read *application.ReadPayment) http.HandlerFunc {
 		writeJSON(writer, http.StatusOK, view)
 	}
 }
+
+// List devuelve los cobros del contratista autenticado, más recientes primero.
+func List(read *application.ReadPayment) http.HandlerFunc {
+	return func(writer http.ResponseWriter, request *http.Request) {
+		principal, ok := access.PrincipalFrom(request.Context())
+		if !ok || principal.ContractorID == "" {
+			writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": domain.SessionMessage()})
+			return
+		}
+		views, err := read.ListByVendor(principal.ContractorID)
+		if err != nil {
+			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+			return
+		}
+		writeJSON(writer, http.StatusOK, map[string]any{"payments": views})
+	}
+}

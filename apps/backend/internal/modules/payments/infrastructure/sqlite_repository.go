@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"contractors-platform/backend/internal/modules/payments/definitions"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"contractors-platform/backend/internal/platform/database"
 	"database/sql"
@@ -8,40 +9,12 @@ import (
 	"time"
 )
 
-func paymentSchema() []string {
-	return []string{
-		`CREATE TABLE IF NOT EXISTS payments (
-			id               TEXT PRIMARY KEY,
-			vendor_id        TEXT NOT NULL,
-			bank_account_id  TEXT NOT NULL,
-			client_id        TEXT NOT NULL DEFAULT '',
-			client_name      TEXT NOT NULL,
-			client_phone     TEXT NOT NULL DEFAULT '',
-			client_email     TEXT NOT NULL DEFAULT '',
-			concept          TEXT NOT NULL,
-			amount_cents     INTEGER NOT NULL,
-			due_date         TEXT,
-			method           TEXT NOT NULL,
-			status           TEXT NOT NULL,
-			pey_id           TEXT NOT NULL,
-			payment_link_url TEXT NOT NULL DEFAULT '',
-			codi_qr_string   TEXT NOT NULL DEFAULT '',
-			codi_qr_image    TEXT NOT NULL DEFAULT '',
-			reminder_count   INTEGER NOT NULL DEFAULT 0,
-			created_at       TEXT NOT NULL,
-			settled_at       TEXT)`,
-		`CREATE TABLE IF NOT EXISTS pey_webhooks (
-			webhook_id  TEXT PRIMARY KEY,
-			received_at TEXT NOT NULL)`,
-	}
-}
-
-// SQLiteRepository guarda cada cobro en payments.db.
+// SQLiteRepository guarda los cobros en payments y sus intentos en payment_attempts.
 type SQLiteRepository struct {
 	db *sql.DB
 }
 
-// NewSQLiteRepository crea la tabla de cobros.
+// NewSQLiteRepository aplica las migraciones pendientes del módulo de cobros.
 func NewSQLiteRepository(db *sql.DB) (*SQLiteRepository, error) {
 	if err := database.Migrate(db, migrationModule, paymentMigrations()); err != nil {
 		return nil, err
@@ -49,133 +22,172 @@ func NewSQLiteRepository(db *sql.DB) (*SQLiteRepository, error) {
 	return &SQLiteRepository{db: db}, nil
 }
 
-const migrationModule = "payments"
+// paymentColumns lee el cobro junto con su intento vigente (alias p y a).
+const paymentColumns = `p.id, p.vendor_id, p.client_id, p.client_name, p.client_phone, p.client_email,
+	p.concept, p.amount_cents, COALESCE(p.due_date, ''), p.status, p.version, p.paid_method,
+	COALESCE(p.paid_at, ''), p.cancelled_at, p.reminder_count, p.last_reminder_at, p.created_at, p.updated_at,
+	COALESCE(a.id, ''), COALESCE(a.method, ''), COALESCE(a.bank_account_id, ''), COALESCE(a.pey_id, ''),
+	COALESCE(a.payment_link_url, ''), COALESCE(a.codi_qr_string, ''), COALESCE(a.codi_qr_image, ''),
+	COALESCE(a.status, ''), COALESCE(a.expires_at, ''), COALESCE(a.created_at, '')`
 
-// paymentMigrations es el historial del esquema de cobros. La versión 1 recoge el esquema
-// previo a las migraciones y es idempotente, así que las bases ya existentes convergen.
-func paymentMigrations() []database.Migration {
-	return []database.Migration{
-		{
-			Version:    1,
-			Name:       "baseline",
-			Statements: paymentSchema(),
-			Apply: func(executor database.Executor) error {
-				return database.AddColumnIfMissing(executor, "payments", "client_id", "TEXT NOT NULL DEFAULT ''")
-			},
-		},
-	}
+// paymentFrom une cada cobro con su intento más reciente.
+const paymentFrom = `FROM payments p LEFT JOIN payment_attempts a ON a.id = (
+	SELECT id FROM payment_attempts WHERE payment_id = p.id ORDER BY created_at DESC, rowid DESC LIMIT 1)`
+
+type scanner interface {
+	Scan(dest ...any) error
 }
 
+func scanPayment(row scanner) (domain.Payment, error) {
+	var p domain.Payment
+	a := &p.Attempt
+	err := row.Scan(
+		&p.ID, &p.VendorID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
+		&p.Concept, &p.AmountCents, &p.DueDate, &p.Status, &p.Version, &p.PaidMethod,
+		&p.PaidAt, &p.CancelledAt, &p.ReminderCount, &p.LastReminderAt, &p.CreatedAt, &p.UpdatedAt,
+		&a.ID, &a.Method, &a.BankAccountID, &a.PeyID, &a.LinkURL, &a.QRString, &a.QRImage,
+		&a.Status, &a.ExpiresAt, &a.CreatedAt,
+	)
+	if a.ID != "" {
+		a.PaymentID = p.ID
+	}
+	return p, err
+}
+
+// Allocate reserva el id del cobro antes de llamar a Pey.
 func (repository *SQLiteRepository) Allocate() (string, error) {
 	return newID()
 }
 
-// Save inserta el cobro si el contrato lo permite. No escribe el alta del vendedor.
-func (repository *SQLiteRepository) Save(payment domain.Payment) (domain.Payment, error) {
-	if fieldErrors := domain.Allow(payment); len(fieldErrors) > 0 {
-		return domain.Payment{}, errRejected
-	}
-	if payment.CreatedAt == "" {
-		payment.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+// Create guarda el cobro y su primer intento en una sola transacción.
+func (repository *SQLiteRepository) Create(payment domain.Payment) (domain.Payment, error) {
+	payment, err := prepareCreate(payment)
+	if err != nil {
+		return domain.Payment{}, err
 	}
 	var due any
 	if payment.DueDate != "" {
 		due = payment.DueDate
 	}
-	_, err := repository.db.Exec(`INSERT INTO payments (
-		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
-		concept, amount_cents, due_date, method, status, pey_id, payment_link_url,
-		codi_qr_string, codi_qr_image, reminder_count, created_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		payment.ID, payment.VendorID, payment.BankAccountID, payment.ClientID, payment.ClientName, payment.ClientPhone, payment.ClientEmail,
-		payment.Concept, payment.AmountCents, due, payment.Method, payment.Status, payment.PeyID, payment.PaymentLinkURL,
-		payment.CodiQRString, payment.CodiQRImage, payment.ReminderCount, payment.CreatedAt)
+	transaction, err := repository.db.Begin()
 	if err != nil {
+		return domain.Payment{}, err
+	}
+	defer func() { _ = transaction.Rollback() }()
+	if _, err := transaction.Exec(`INSERT INTO payments (
+		id, vendor_id, client_id, client_name, client_phone, client_email, concept, amount_cents, due_date,
+		status, version, paid_method, paid_at, cancelled_at, reminder_count, last_reminder_at, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', NULL, '', 0, '', ?, ?)`,
+		payment.ID, payment.VendorID, payment.ClientID, payment.ClientName, payment.ClientPhone, payment.ClientEmail,
+		payment.Concept, payment.AmountCents, due, payment.Status, payment.Version, payment.CreatedAt, payment.UpdatedAt,
+	); err != nil {
+		return domain.Payment{}, err
+	}
+	if err := insertAttempt(transaction, payment.Attempt); err != nil {
+		return domain.Payment{}, err
+	}
+	if err := transaction.Commit(); err != nil {
 		return domain.Payment{}, err
 	}
 	return payment, nil
 }
 
-// ListByVendor devuelve los cobros de un vendedor ordenados del más reciente al más antiguo.
-func (repository *SQLiteRepository) ListByVendor(vendorID string) ([]domain.Payment, error) {
-	rows, err := repository.db.Query(`SELECT
-		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
-		concept, amount_cents, COALESCE(due_date, ''), method, status, pey_id, payment_link_url,
-		codi_qr_string, codi_qr_image, reminder_count, created_at, COALESCE(settled_at, '')
-		FROM payments WHERE vendor_id = ? ORDER BY created_at DESC`, vendorID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	result := make([]domain.Payment, 0)
-	for rows.Next() {
-		var p domain.Payment
-		if err := rows.Scan(
-			&p.ID, &p.VendorID, &p.BankAccountID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
-			&p.Concept, &p.AmountCents, &p.DueDate, &p.Method, &p.Status, &p.PeyID, &p.PaymentLinkURL,
-			&p.CodiQRString, &p.CodiQRImage, &p.ReminderCount, &p.CreatedAt, &p.SettledAt,
-		); err != nil {
-			return nil, err
-		}
-		result = append(result, p)
-	}
-	return result, rows.Err()
+func insertAttempt(executor database.Executor, attempt domain.Attempt) error {
+	_, err := executor.Exec(`INSERT INTO payment_attempts (
+		id, payment_id, method, bank_account_id, pey_id, payment_link_url, codi_qr_string, codi_qr_image,
+		status, expires_at, created_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		attempt.ID, attempt.PaymentID, attempt.Method, attempt.BankAccountID, attempt.PeyID, attempt.LinkURL,
+		attempt.QRString, attempt.QRImage, attempt.Status, attempt.ExpiresAt, attempt.CreatedAt)
+	return err
 }
 
-// Find devuelve un cobro guardado por su id.
+// Find devuelve el cobro con su intento vigente.
 func (repository *SQLiteRepository) Find(paymentID string) (domain.Payment, bool, error) {
-	var p domain.Payment
-	err := repository.db.QueryRow(`SELECT
-		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
-		concept, amount_cents, COALESCE(due_date, ''), method, status, pey_id, payment_link_url,
-		codi_qr_string, codi_qr_image, reminder_count, created_at, COALESCE(settled_at, '')
-		FROM payments WHERE id = ?`, paymentID).Scan(
-		&p.ID, &p.VendorID, &p.BankAccountID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
-		&p.Concept, &p.AmountCents, &p.DueDate, &p.Method, &p.Status, &p.PeyID, &p.PaymentLinkURL,
-		&p.CodiQRString, &p.CodiQRImage, &p.ReminderCount, &p.CreatedAt, &p.SettledAt,
-	)
+	payment, err := scanPayment(repository.db.QueryRow(`SELECT `+paymentColumns+` `+paymentFrom+` WHERE p.id = ?`, paymentID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Payment{}, false, nil
 	}
 	if err != nil {
 		return domain.Payment{}, false, err
 	}
-	return p, true, nil
+	return payment, true, nil
 }
 
-// SettleByReference marca como SETTLED el cobro que coincida con peyID o paymentID.
-func (repository *SQLiteRepository) SettleByReference(peyID, paymentID, settledAt string) (domain.Payment, bool, error) {
-	if settledAt == "" {
-		settledAt = time.Now().UTC().Format(time.RFC3339Nano)
+// ListByVendor devuelve los cobros del vendedor, más recientes primero.
+func (repository *SQLiteRepository) ListByVendor(vendorID string) ([]domain.Payment, error) {
+	rows, err := repository.db.Query(`SELECT `+paymentColumns+` `+paymentFrom+`
+		WHERE p.vendor_id = ? ORDER BY p.created_at DESC, p.rowid DESC`, vendorID)
+	if err != nil {
+		return nil, err
 	}
-	var id string
-	err := repository.db.QueryRow(
-		`SELECT id FROM payments WHERE (? != '' AND pey_id = ?) OR (? != '' AND id = ?) LIMIT 1`,
-		peyID, peyID, paymentID, paymentID,
-	).Scan(&id)
-	if err == sql.ErrNoRows {
+	defer rows.Close()
+	result := make([]domain.Payment, 0)
+	for rows.Next() {
+		payment, err := scanPayment(rows)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, payment)
+	}
+	return result, rows.Err()
+}
+
+// SettleByReference marca pagados el intento que coincide y su cobro. Busca primero por id de
+// Pey (identifica el intento exacto) y si no por id del cobro (usa su intento vigente).
+// Un cobro ya pagado no cambia; uno cancelado pasa a pagado (pago tardío).
+func (repository *SQLiteRepository) SettleByReference(peyID, paymentID, paidAt string) (domain.Payment, bool, error) {
+	if paidAt == "" {
+		paidAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	attemptID, chargeID, method, err := repository.matchAttempt(peyID, paymentID)
+	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Payment{}, false, nil
 	}
 	if err != nil {
 		return domain.Payment{}, false, err
 	}
-	if _, err := repository.db.Exec(`UPDATE payments SET status = 'SETTLED', settled_at = ? WHERE id = ?`, settledAt, id); err != nil {
-		return domain.Payment{}, false, err
+	current, found, err := repository.Find(chargeID)
+	if err != nil || !found {
+		return domain.Payment{}, found, err
 	}
-	var p domain.Payment
-	err = repository.db.QueryRow(`SELECT
-		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
-		concept, amount_cents, COALESCE(due_date, ''), method, status, pey_id, payment_link_url,
-		codi_qr_string, codi_qr_image, reminder_count, created_at, COALESCE(settled_at, '')
-		FROM payments WHERE id = ?`, id).Scan(
-		&p.ID, &p.VendorID, &p.BankAccountID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
-		&p.Concept, &p.AmountCents, &p.DueDate, &p.Method, &p.Status, &p.PeyID, &p.PaymentLinkURL,
-		&p.CodiQRString, &p.CodiQRImage, &p.ReminderCount, &p.CreatedAt, &p.SettledAt,
-	)
+	if current.Status == definitions.ChargePaid {
+		return current, true, nil
+	}
+	transaction, err := repository.db.Begin()
 	if err != nil {
 		return domain.Payment{}, false, err
 	}
-	return p, true, nil
+	defer func() { _ = transaction.Rollback() }()
+	if _, err := transaction.Exec(`UPDATE payments SET status = ?, paid_method = ?, paid_at = ?,
+		version = version + 1, updated_at = ? WHERE id = ?`,
+		definitions.ChargePaid, domain.PaidMethodFor(method), paidAt, paidAt, chargeID); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if _, err := transaction.Exec(`UPDATE payment_attempts SET status = ? WHERE id = ?`, definitions.AttemptPaid, attemptID); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if err := transaction.Commit(); err != nil {
+		return domain.Payment{}, false, err
+	}
+	settled, found, err := repository.Find(chargeID)
+	return settled, found, err
+}
+
+func (repository *SQLiteRepository) matchAttempt(peyID, paymentID string) (attemptID, chargeID, method string, err error) {
+	if peyID != "" {
+		err = repository.db.QueryRow(`SELECT id, payment_id, method FROM payment_attempts WHERE pey_id = ? LIMIT 1`, peyID).
+			Scan(&attemptID, &chargeID, &method)
+		if !errors.Is(err, sql.ErrNoRows) {
+			return attemptID, chargeID, method, err
+		}
+	}
+	if paymentID == "" {
+		return "", "", "", sql.ErrNoRows
+	}
+	err = repository.db.QueryRow(`SELECT id, payment_id, method FROM payment_attempts WHERE payment_id = ?
+		ORDER BY created_at DESC, rowid DESC LIMIT 1`, paymentID).Scan(&attemptID, &chargeID, &method)
+	return attemptID, chargeID, method, err
 }
 
 // RecordWebhook inserta webhook_id para garantizar idempotencia.

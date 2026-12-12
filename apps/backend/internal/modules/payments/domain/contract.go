@@ -2,7 +2,6 @@ package domain
 
 import (
 	"contractors-platform/backend/internal/modules/payments/definitions"
-	"encoding/json"
 	"errors"
 	"net/mail"
 	"net/url"
@@ -18,8 +17,9 @@ var ErrVendorNotFound = errors.New("vendedor ausente")
 // ErrCollector avisa que Pey no entregó un cobro usable.
 var ErrCollector = errors.New("pey no entregó el cobro")
 
-// Build normaliza el pedido y, si las reglas pasan, devuelve el cobro sin id.
-func Build(input Request) (Payment, map[string]string) {
+// Build normaliza el pedido y, si las reglas pasan, devuelve el cobro sin id (pendiente,
+// versión inicial) y el método de su primer intento en Pey.
+func Build(input Request) (Payment, string, map[string]string) {
 	payment := Payment{
 		VendorID:    strings.TrimSpace(input.VendorID),
 		ClientID:    strings.TrimSpace(input.ClientID),
@@ -29,16 +29,18 @@ func Build(input Request) (Payment, map[string]string) {
 		Concept:     strings.TrimSpace(input.Concept),
 		AmountCents: input.AmountCents,
 		DueDate:     strings.TrimSpace(input.DueDate),
-		Method:      strings.TrimSpace(input.Method),
-		Status:      definitions.StatusPending,
+		Status:      definitions.ChargePending,
+		Version:     definitions.FirstVersion,
 	}
-	if fieldErrors := validate(payment); len(fieldErrors) > 0 {
-		return Payment{}, fieldErrors
+	method := strings.TrimSpace(input.Method)
+	if fieldErrors := validate(payment, method); len(fieldErrors) > 0 {
+		return Payment{}, "", fieldErrors
 	}
-	return payment, nil
+	return payment, method, nil
 }
 
-func validate(payment Payment) map[string]string {
+// validate revisa los campos del cobro y, si se indica, el método del intento.
+func validate(payment Payment, method string) map[string]string {
 	errors := map[string]string{}
 	if payment.VendorID == "" {
 		errors[definitions.FieldVendor] = definitions.MessageRequired
@@ -52,10 +54,10 @@ func validate(payment Payment) map[string]string {
 	}
 	if payment.AmountCents <= 0 {
 		errors[definitions.FieldAmount] = definitions.MessageAmount
-	} else if payment.Method == definitions.MethodCodiPush && payment.AmountCents > definitions.PushMaxCents {
+	} else if method == definitions.MethodCodiPush && payment.AmountCents > definitions.PushMaxCents {
 		errors[definitions.FieldAmount] = definitions.MessagePushAmount
 	}
-	if payment.Method != definitions.MethodPaymentLink && payment.Method != definitions.MethodCodiQR && payment.Method != definitions.MethodCodiPush {
+	if method != "" && !KnownMethod(method) {
 		errors[definitions.FieldMethod] = definitions.MessageMethod
 	}
 	if payment.ClientPhone != "" && !phoneAllowed(payment.ClientPhone) {
@@ -72,28 +74,26 @@ func validate(payment Payment) map[string]string {
 	return errors
 }
 
-// Allow repite las reglas sobre un cobro ya armado para Pey.
-func Allow(payment Payment) map[string]string {
-	errors := validate(payment)
-	if payment.BankAccountID == "" {
-		errors[definitions.FieldMethod] = definitions.MessageAccount
+// KnownMethod indica si el método de intento existe en Pey.
+func KnownMethod(method string) bool {
+	switch method {
+	case definitions.MethodPaymentLink, definitions.MethodCodiQR, definitions.MethodCodiPush:
+		return true
+	default:
+		return false
 	}
-	if payment.Status != definitions.StatusPending {
+}
+
+// Allow repite las reglas del cobro antes de escribirlo: campos, estado conocido y versión.
+func Allow(payment Payment) map[string]string {
+	errors := validate(payment, "")
+	switch payment.Status {
+	case definitions.ChargePending, definitions.ChargePaid, definitions.ChargeCancelled:
+	default:
 		errors[definitions.FieldMethod] = definitions.MessageMethod
 	}
-	switch payment.Method {
-	case definitions.MethodPaymentLink:
-		if payment.PaymentLinkURL == "" || payment.PeyID == "" {
-			errors[definitions.FieldMethod] = definitions.MessageMethod
-		}
-	case definitions.MethodCodiQR:
-		if payment.PeyID == "" || payment.CodiQRString == "" {
-			errors[definitions.FieldMethod] = definitions.MessageMethod
-		}
-	case definitions.MethodCodiPush:
-		if payment.PeyID == "" {
-			errors[definitions.FieldMethod] = definitions.MessageMethod
-		}
+	if payment.Version < definitions.FirstVersion {
+		errors[definitions.FieldMethod] = definitions.MessageMethod
 	}
 	return errors
 }
@@ -132,168 +132,14 @@ func ApplyClient(payment Payment, client Client) Payment {
 }
 
 // DirectPhoneReady rechaza un cobro directo cuyo teléfono guardado no tiene 10 dígitos.
-func DirectPhoneReady(payment Payment) map[string]string {
-	if payment.Method != definitions.MethodCodiPush {
+func DirectPhoneReady(payment Payment, method string) map[string]string {
+	if method != definitions.MethodCodiPush {
 		return nil
 	}
 	if _, ok := pushPhone(payment.ClientPhone); !ok {
 		return map[string]string{definitions.FieldClientPhone: definitions.MessagePushPhone}
 	}
 	return nil
-}
-
-// Encode arma la ruta y el cuerpo de Pey para el método del cobro.
-func Encode(payment Payment, links Links) (string, []byte, bool) {
-	metadata := map[string]string{
-		definitions.PeyMetadataPaymentID: payment.ID,
-		definitions.PeyMetadataConcept:   payment.Concept,
-	}
-	amount := float64(payment.AmountCents) / 100
-	switch payment.Method {
-	case definitions.MethodPaymentLink:
-		if !httpsURL(links.Success) || !httpsURL(links.Back) {
-			return "", nil, false
-		}
-		body, err := json.Marshal(map[string]any{
-			definitions.PeyAmount:          amount,
-			definitions.PeySuccessURL:      links.Success,
-			definitions.PeyBackURL:         links.Back,
-			definitions.PeyClientReference: payment.ID,
-			definitions.PeyMetadata:        metadata,
-		})
-		if err != nil {
-			return "", nil, false
-		}
-		return definitions.PeyPathPaymentLink, body, true
-	case definitions.MethodCodiQR:
-		if payment.BankAccountID == "" {
-			return "", nil, false
-		}
-		body, err := json.Marshal(map[string]any{
-			definitions.PeyAmount:        amount,
-			definitions.PeyConcept:       payment.Concept,
-			definitions.PeyExpiration:    definitions.QRExpirationSeconds,
-			definitions.PeyBankAccountID: payment.BankAccountID,
-			definitions.PeyMetadata:      metadata,
-		})
-		if err != nil {
-			return "", nil, false
-		}
-		return definitions.PeyPathCodiQR, body, true
-	case definitions.MethodCodiPush:
-		phone, ok := pushPhone(payment.ClientPhone)
-		if !ok || payment.BankAccountID == "" || payment.AmountCents > definitions.PushMaxCents {
-			return "", nil, false
-		}
-		body, err := json.Marshal(map[string]any{
-			definitions.PeyAmount:        amount,
-			definitions.PeyPhoneNumber:   phone,
-			definitions.PeyConcept:       payment.Concept,
-			definitions.PeyBankAccountID: payment.BankAccountID,
-			definitions.PeyExpiration:    definitions.PushExpirationSeconds,
-			definitions.PeyMetadata:      metadata,
-		})
-		if err != nil {
-			return "", nil, false
-		}
-		return definitions.PeyPathCodiPush, body, true
-	default:
-		return "", nil, false
-	}
-}
-
-// Decode lee la respuesta de Pey según el método.
-func Decode(method string, payload []byte) (Result, bool) {
-	var body map[string]any
-	if err := json.Unmarshal(payload, &body); err != nil {
-		return Result{}, false
-	}
-	if method == definitions.MethodCodiPush {
-		id, _ := body[definitions.PeyTransactionID].(string)
-		if id == "" {
-			return Result{}, false
-		}
-		return Result{PeyID: id}, true
-	}
-	id, _ := body[definitions.PeyID].(string)
-	if id == "" {
-		return Result{}, false
-	}
-	switch method {
-	case definitions.MethodPaymentLink:
-		link, _ := body[definitions.PeyURL].(string)
-		if link == "" {
-			return Result{}, false
-		}
-		return Result{PeyID: id, LinkURL: link}, true
-	case definitions.MethodCodiQR:
-		qr, _ := body[definitions.PeyQRString].(string)
-		if qr == "" {
-			return Result{}, false
-		}
-		image, _ := body[definitions.PeyQRImage].(string)
-		return Result{PeyID: id, QR: qr, Image: image}, true
-	default:
-		return Result{}, false
-	}
-}
-
-// Attach copia el resultado de Pey sobre el cobro.
-func Attach(payment Payment, result Result) Payment {
-	payment.PeyID = result.PeyID
-	payment.PaymentLinkURL = result.LinkURL
-	payment.CodiQRString = result.QR
-	payment.CodiQRImage = result.Image
-	return payment
-}
-
-// View es el JSON que la pantalla ya espera.
-type View struct {
-	ID             string `json:"id"`
-	VendorID       string `json:"onboardingId"`
-	ClientID       string `json:"clientId,omitempty"`
-	ClientName     string `json:"clientName"`
-	ClientPhone    string `json:"clientPhone,omitempty"`
-	ClientEmail    string `json:"clientEmail,omitempty"`
-	Concept        string `json:"concept"`
-	AmountCents    int64  `json:"amountCents"`
-	DueDate        string `json:"dueDate,omitempty"`
-	Method         string `json:"method"`
-	Status         string `json:"status"`
-	PaymentLinkURL string `json:"paymentLinkUrl,omitempty"`
-	CodiQRID       string `json:"codiQrId,omitempty"`
-	CodiQRString   string `json:"codiQrString,omitempty"`
-	CodiQRImage    string `json:"codiQrImage,omitempty"`
-	ReminderCount  int    `json:"reminderCount"`
-	CreatedAt      string `json:"createdAt"`
-	SettledAt      string `json:"settledAt,omitempty"`
-}
-
-// Present proyecta el cobro guardado. El bank id no sale en el JSON.
-func Present(payment Payment) View {
-	view := View{
-		ID:             payment.ID,
-		VendorID:       payment.VendorID,
-		ClientID:       payment.ClientID,
-		ClientName:     payment.ClientName,
-		ClientPhone:    payment.ClientPhone,
-		ClientEmail:    payment.ClientEmail,
-		Concept:        payment.Concept,
-		AmountCents:    payment.AmountCents,
-		DueDate:        payment.DueDate,
-		Method:         payment.Method,
-		Status:         payment.Status,
-		PaymentLinkURL: payment.PaymentLinkURL,
-		CodiQRString:   payment.CodiQRString,
-		CodiQRImage:    payment.CodiQRImage,
-		ReminderCount:  payment.ReminderCount,
-		CreatedAt:      payment.CreatedAt,
-		SettledAt:      payment.SettledAt,
-	}
-	if payment.Method == definitions.MethodCodiQR {
-		view.CodiQRID = payment.PeyID
-	}
-	return view
 }
 
 // LinksReady indica si las páginas de retorno permiten crear enlaces de pago en Pey.
@@ -325,6 +171,7 @@ func WebhookStaleMessage() string       { return definitions.MessageWebhookStale
 func WebhookUnavailableMessage() string { return definitions.MessageWebhookUnavailable }
 
 func ClientArchivedMessage() string { return definitions.MessageClientArchived }
+func SessionMessage() string        { return definitions.MessageSession }
 func VendorMissingMessage() string  { return definitions.MessageVendorMissing }
 func PaymentMissingMessage() string { return definitions.MessagePaymentMissing }
 func LinksMessage() string          { return definitions.MessageLinks }

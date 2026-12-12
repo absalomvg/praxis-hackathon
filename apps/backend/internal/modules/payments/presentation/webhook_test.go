@@ -19,15 +19,21 @@ func webhookNow() time.Time { return time.Unix(1790724818, 0) }
 
 func pendingQR(t *testing.T, repo *infrastructure.MemoryRepository) domain.Payment {
 	t.Helper()
-	saved, err := repo.Save(domain.Payment{
-		ID: "pay-200", VendorID: "vendor-1", BankAccountID: "bank-1", ClientName: "Luis López",
-		Concept: "Revisión eléctrica", AmountCents: 50000, Method: definitions.MethodCodiQR,
-		Status: definitions.StatusPending, PeyID: "01HXYZQR200", CodiQRString: "QRDATA",
-	})
+	saved, err := repo.Create(qrCharge("pay-200", "01HXYZQR200"))
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	return saved
+}
+
+// qrCharge es un cobro pendiente con un intento CoDi QR ya aceptado por Pey.
+func qrCharge(id, peyID string) domain.Payment {
+	attempt := domain.NewAttempt(id, definitions.MethodCodiQR, "bank-1", webhookNow())
+	return domain.Payment{
+		ID: id, VendorID: "vendor-1", ClientName: "Luis López", Concept: "Revisión eléctrica",
+		AmountCents: 50000, Status: definitions.ChargePending, Version: definitions.FirstVersion,
+		Attempt: domain.AttachResult(attempt, domain.Result{PeyID: peyID, QR: "QRDATA"}),
+	}
 }
 
 func postWebhook(handler http.HandlerFunc, payload []byte, headers map[string]string) *httptest.ResponseRecorder {
@@ -50,18 +56,7 @@ func signWebhook(secret, id, ts string, body []byte) string {
 
 func TestPeyWebhookVerifiesSignatureSettlesAndDeduplicates(t *testing.T) {
 	repo := infrastructure.NewMemoryRepository()
-	saved, err := repo.Save(domain.Payment{
-		ID:            "pay-100",
-		VendorID:      "vendor-1",
-		BankAccountID: "bank-1",
-		ClientName:    "Luis López",
-		Concept:       "Revisión eléctrica",
-		AmountCents:   50000,
-		Method:        definitions.MethodCodiQR,
-		Status:        definitions.StatusPending,
-		PeyID:         "01HXYZQR123",
-		CodiQRString:  "QRDATA",
-	})
+	saved, err := repo.Create(qrCharge("pay-100", "01HXYZQR123"))
 	if err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -93,7 +88,7 @@ func TestPeyWebhookVerifiesSignatureSettlesAndDeduplicates(t *testing.T) {
 	}
 
 	items, err := repo.ListByVendor(saved.VendorID)
-	if err != nil || len(items) != 1 || items[0].Status != "SETTLED" || items[0].SettledAt == "" {
+	if err != nil || len(items) != 1 || items[0].Status != definitions.ChargePaid || items[0].PaidAt == "" || items[0].PaidMethod != definitions.PaidCodi {
 		t.Fatalf("expected settled payment, got %+v err=%v", items, err)
 	}
 
@@ -124,7 +119,7 @@ func TestPeyWebhookRejectsStaleTimestamps(t *testing.T) {
 			t.Fatalf("ts=%s: expected 401, got %d %s", ts, response.Code, response.Body)
 		}
 	}
-	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != definitions.StatusPending {
+	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != definitions.ChargePending {
 		t.Fatalf("stale webhooks must not settle: %+v", items[0])
 	}
 
@@ -145,7 +140,7 @@ func TestPeyWebhookWithoutSecretIsRejectedWhenPeyIsEnabled(t *testing.T) {
 	if response.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected 503, got %d %s", response.Code, response.Body)
 	}
-	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != definitions.StatusPending {
+	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != definitions.ChargePending {
 		t.Fatalf("unsigned webhook settled a payment: %+v", items[0])
 	}
 }
@@ -158,7 +153,7 @@ func TestPeyWebhookAcceptsUnsignedOnlyInLocalModeWithoutPey(t *testing.T) {
 	if response.Code != http.StatusOK {
 		t.Fatalf("expected 200 in local mode, got %d %s", response.Code, response.Body)
 	}
-	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != "SETTLED" {
+	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != definitions.ChargePaid {
 		t.Fatalf("local unsigned webhook should settle: %+v", items[0])
 	}
 }

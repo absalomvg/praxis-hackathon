@@ -2,7 +2,6 @@ package presentation
 
 import (
 	"contractors-platform/backend/internal/modules/payments/domain"
-	"contractors-platform/backend/internal/platform/access"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -12,31 +11,6 @@ import (
 	"strings"
 	"time"
 )
-
-// List devuelve los cobros guardados del contratista autenticado.
-func (handler *Handler) List(ledger domain.PaymentLedger) http.HandlerFunc {
-	return func(writer http.ResponseWriter, request *http.Request) {
-		principal, ok := access.PrincipalFrom(request.Context())
-		if !ok || principal.ContractorID == "" {
-			writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": "Inicia sesión para consultar tus cobros."})
-			return
-		}
-		if ledger == nil {
-			writeJSON(writer, http.StatusOK, map[string]any{"payments": []domain.View{}})
-			return
-		}
-		items, err := ledger.ListByVendor(principal.ContractorID)
-		if err != nil {
-			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
-			return
-		}
-		views := make([]domain.View, 0, len(items))
-		for _, item := range items {
-			views = append(views, domain.Present(item))
-		}
-		writeJSON(writer, http.StatusOK, map[string]any{"payments": views})
-	}
-}
 
 type peyWebhookEnvelope struct {
 	Type              string            `json:"type"`
@@ -54,7 +28,7 @@ type peyWebhookEnvelope struct {
 //
 // Con secreto exige firma válida y webhook-timestamp dentro de la tolerancia. Si Pey está
 // activo sin secreto responde 503 a todo: nadie puede marcar cobros como pagados sin firma.
-func PeyWebhook(ledger domain.PaymentLedger, policy domain.WebhookPolicy, now func() time.Time) http.HandlerFunc {
+func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func() time.Time) http.HandlerFunc {
 	if now == nil {
 		now = time.Now
 	}
@@ -123,7 +97,7 @@ func PeyWebhook(ledger domain.PaymentLedger, policy domain.WebhookPolicy, now fu
 			writeJSON(writer, http.StatusOK, map[string]any{"status": "unmatched", "type": event.Type})
 			return
 		}
-		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "payment": domain.Present(settled)})
+		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "payment": domain.Present(settled, now())})
 	}
 }
 

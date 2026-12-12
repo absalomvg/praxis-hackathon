@@ -1,21 +1,28 @@
 package infrastructure
 
 import (
+	"contractors-platform/backend/internal/modules/payments/definitions"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"sync"
 	"time"
 )
 
-// MemoryRepository guarda los cobros solo mientras el proceso vive.
+// MemoryRepository guarda los cobros y sus intentos solo mientras el proceso vive.
 type MemoryRepository struct {
 	mutex    sync.Mutex
-	payments []domain.Payment
+	order    []string
+	charges  map[string]domain.Payment
+	attempts map[string][]domain.Attempt
 	webhooks map[string]struct{}
 }
 
 // NewMemoryRepository crea el almacén vacío.
 func NewMemoryRepository() *MemoryRepository {
-	return &MemoryRepository{webhooks: map[string]struct{}{}}
+	return &MemoryRepository{
+		charges:  map[string]domain.Payment{},
+		attempts: map[string][]domain.Attempt{},
+		webhooks: map[string]struct{}{},
+	}
 }
 
 // Allocate reserva el id del cobro antes de llamar a Pey.
@@ -23,62 +30,67 @@ func (repository *MemoryRepository) Allocate() (string, error) {
 	return newID()
 }
 
-// Save persiste el cobro si el contrato lo permite.
-func (repository *MemoryRepository) Save(payment domain.Payment) (domain.Payment, error) {
-	if fieldErrors := domain.Allow(payment); len(fieldErrors) > 0 {
-		return domain.Payment{}, errRejected
-	}
-	if payment.CreatedAt == "" {
-		payment.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+// Create guarda el cobro y su primer intento.
+func (repository *MemoryRepository) Create(payment domain.Payment) (domain.Payment, error) {
+	payment, err := prepareCreate(payment)
+	if err != nil {
+		return domain.Payment{}, err
 	}
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
-	repository.payments = append(repository.payments, payment)
+	charge := payment
+	charge.Attempt = domain.Attempt{}
+	repository.charges[payment.ID] = charge
+	repository.order = append(repository.order, payment.ID)
+	repository.attempts[payment.ID] = append(repository.attempts[payment.ID], payment.Attempt)
 	return payment, nil
 }
 
-// ListByVendor devuelve los cobros guardados de un vendedor, más recientes primero.
+// Find devuelve el cobro con su intento vigente.
+func (repository *MemoryRepository) Find(paymentID string) (domain.Payment, bool, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	payment, found := repository.load(paymentID)
+	return payment, found, nil
+}
+
+// ListByVendor devuelve los cobros del vendedor, más recientes primero.
 func (repository *MemoryRepository) ListByVendor(vendorID string) ([]domain.Payment, error) {
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
 	result := make([]domain.Payment, 0)
-	for i := len(repository.payments) - 1; i >= 0; i-- {
-		if repository.payments[i].VendorID == vendorID {
-			result = append(result, repository.payments[i])
+	for i := len(repository.order) - 1; i >= 0; i-- {
+		if payment, _ := repository.load(repository.order[i]); payment.VendorID == vendorID {
+			result = append(result, payment)
 		}
 	}
 	return result, nil
 }
 
-// Find devuelve un cobro guardado por su id.
-func (repository *MemoryRepository) Find(paymentID string) (domain.Payment, bool, error) {
+// SettleByReference marca pagados el intento que coincide y su cobro (mismas reglas que SQLite).
+func (repository *MemoryRepository) SettleByReference(peyID, paymentID, paidAt string) (domain.Payment, bool, error) {
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
-	for _, payment := range repository.payments {
-		if payment.ID == paymentID {
-			return payment, true, nil
-		}
+	if paidAt == "" {
+		paidAt = time.Now().UTC().Format(time.RFC3339Nano)
 	}
-	return domain.Payment{}, false, nil
-}
-
-// SettleByReference marca como SETTLED el cobro que coincida por peyID o paymentID.
-func (repository *MemoryRepository) SettleByReference(peyID, paymentID, settledAt string) (domain.Payment, bool, error) {
-	repository.mutex.Lock()
-	defer repository.mutex.Unlock()
-	if settledAt == "" {
-		settledAt = time.Now().UTC().Format(time.RFC3339Nano)
+	chargeID, index, found := repository.matchAttempt(peyID, paymentID)
+	if !found {
+		return domain.Payment{}, false, nil
 	}
-	for i := range repository.payments {
-		item := repository.payments[i]
-		if (peyID != "" && item.PeyID == peyID) || (paymentID != "" && item.ID == paymentID) {
-			item.Status = "SETTLED"
-			item.SettledAt = settledAt
-			repository.payments[i] = item
-			return item, true, nil
-		}
+	charge := repository.charges[chargeID]
+	if charge.Status != definitions.ChargePaid {
+		attempt := repository.attempts[chargeID][index]
+		charge.Status = definitions.ChargePaid
+		charge.PaidMethod = domain.PaidMethodFor(attempt.Method)
+		charge.PaidAt = paidAt
+		charge.Version++
+		charge.UpdatedAt = paidAt
+		repository.charges[chargeID] = charge
+		repository.attempts[chargeID][index].Status = definitions.AttemptPaid
 	}
-	return domain.Payment{}, false, nil
+	payment, _ := repository.load(chargeID)
+	return payment, true, nil
 }
 
 // RecordWebhook registra el webhook-id de forma idempotente.
@@ -88,9 +100,6 @@ func (repository *MemoryRepository) RecordWebhook(webhookID string) (bool, error
 	}
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
-	if repository.webhooks == nil {
-		repository.webhooks = map[string]struct{}{}
-	}
 	if _, exists := repository.webhooks[webhookID]; exists {
 		return true, nil
 	}
@@ -98,11 +107,43 @@ func (repository *MemoryRepository) RecordWebhook(webhookID string) (bool, error
 	return false, nil
 }
 
-// Stored devuelve los cobros guardados, para las pruebas.
+// Stored devuelve los cobros guardados con su intento vigente, del más antiguo al más nuevo (para pruebas).
 func (repository *MemoryRepository) Stored() []domain.Payment {
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
-	copied := make([]domain.Payment, len(repository.payments))
-	copy(copied, repository.payments)
-	return copied
+	stored := make([]domain.Payment, 0, len(repository.order))
+	for _, id := range repository.order {
+		payment, _ := repository.load(id)
+		stored = append(stored, payment)
+	}
+	return stored
+}
+
+// load arma el cobro con su intento más reciente. Requiere el mutex tomado.
+func (repository *MemoryRepository) load(paymentID string) (domain.Payment, bool) {
+	payment, found := repository.charges[paymentID]
+	if !found {
+		return domain.Payment{}, false
+	}
+	if attempts := repository.attempts[paymentID]; len(attempts) > 0 {
+		payment.Attempt = attempts[len(attempts)-1]
+	}
+	return payment, true
+}
+
+// matchAttempt busca por id de Pey y luego por id del cobro (intento vigente). Requiere el mutex.
+func (repository *MemoryRepository) matchAttempt(peyID, paymentID string) (string, int, bool) {
+	if peyID != "" {
+		for chargeID, attempts := range repository.attempts {
+			for index, attempt := range attempts {
+				if attempt.PeyID == peyID {
+					return chargeID, index, true
+				}
+			}
+		}
+	}
+	if attempts := repository.attempts[paymentID]; paymentID != "" && len(attempts) > 0 {
+		return paymentID, len(attempts) - 1, true
+	}
+	return "", 0, false
 }

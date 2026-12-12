@@ -28,6 +28,7 @@ const (
 	MessageVendorMissing      = "No se encontró el vendedor."
 	MessagePaymentMissing     = "No se encontró el cobro."
 	MessageClientArchived     = "Este cliente está archivado. Restáuralo para cobrarle."
+	MessageSession            = "Inicia sesión para consultar tus cobros."
 	MessageWebhookRead        = "No fue posible leer la notificación."
 	MessageWebhookSignature   = "Firma de webhook inválida."
 	MessageWebhookStale       = "La notificación está fuera de la ventana de tiempo permitida."
@@ -42,11 +43,11 @@ const (
 	MessageTooLarge           = "El cuerpo de la solicitud es demasiado grande."
 )
 
+// Método del intento en Pey.
 const (
 	MethodPaymentLink = "PAYMENT_LINK"
 	MethodCodiQR      = "CODI_QR"
 	MethodCodiPush    = "CODI_PUSH"
-	StatusPending     = "PENDING_PAYMENT"
 	CodiActive        = "ACTIVE"
 )
 
@@ -78,6 +79,42 @@ const (
 	PushExpirationSeconds = 360
 	PushMaxCents          = 100_000_000
 )
+
+// Estado del cobro: la deuda del cliente. "Vencido" no es estado: se deriva de dueDate.
+const (
+	ChargePending   = "pending"
+	ChargePaid      = "paid"
+	ChargeCancelled = "cancelled"
+)
+
+// Etiquetas del estado del cobro en GET/POST /api/payments (contrato PaymentIntent).
+// Son la presentación del mismo estado guardado, no un segundo estado.
+const (
+	LabelPending   = "PENDING_PAYMENT"
+	LabelPaid      = "SETTLED"
+	LabelCancelled = "CANCELLED"
+)
+
+// Estado de un intento (una solicitud a Pey). Un cobro puede tener varios intentos;
+// solo el más reciente está activo. "expired" no se guarda: se deriva de expiresAt.
+const (
+	AttemptActive     = "active"
+	AttemptSuperseded = "superseded"
+	AttemptPaid       = "paid"
+	AttemptExpired    = "expired"
+)
+
+// Cómo se pagó el cobro. codi y card llegan por webhook de Pey; el resto lo registra el negocio.
+const (
+	PaidCodi     = "codi"
+	PaidCard     = "card"
+	PaidCash     = "cash"
+	PaidTransfer = "transfer"
+	PaidOther    = "other"
+)
+
+// FirstVersion es la versión de un cobro recién creado; cada cambio la incrementa.
+const FirstVersion = 1
 
 const DueDateLayout = "2006-01-02"
 

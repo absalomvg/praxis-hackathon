@@ -34,12 +34,6 @@ type Collector interface {
 	Collect(context.Context, string, []byte) ([]byte, error)
 }
 
-// Repository guarda el cobro después de que Pey respondió.
-type Repository interface {
-	Allocate() (string, error)
-	Save(Payment) (Payment, error)
-}
-
 // Links son las páginas HTTPS a las que Pey devuelve al pagador.
 type Links struct {
 	Success string
@@ -59,11 +53,11 @@ type Request struct {
 	Method      string `json:"method"`
 }
 
-// Payment es el cobro dirigido a la cuenta del vendedor.
+// Payment es el cobro: lo que el cliente le debe al vendedor. Sobrevive a sus intentos en
+// Pey (un QR vencido no cancela la deuda). Version crece con cada cambio.
 type Payment struct {
 	ID             string
 	VendorID       string
-	BankAccountID  string
 	ClientID       string
 	ClientName     string
 	ClientPhone    string
@@ -71,22 +65,32 @@ type Payment struct {
 	Concept        string
 	AmountCents    int64
 	DueDate        string
-	Method         string
 	Status         string
-	PeyID          string
-	PaymentLinkURL string
-	CodiQRString   string
-	CodiQRImage    string
+	Version        int
+	PaidMethod     string
+	PaidAt         string
+	CancelledAt    string
 	ReminderCount  int
+	LastReminderAt string
 	CreatedAt      string
-	SettledAt      string
+	UpdatedAt      string
+	// Attempt es el intento vigente en Pey (el más reciente).
+	Attempt Attempt
 }
 
-// PaymentLedger permite listar cobros del vendedor y conciliar pagos recibidos por webhook.
-type PaymentLedger interface {
-	ListByVendor(vendorID string) ([]Payment, error)
+// Repository guarda los cobros con sus intentos. Cada escritura es atómica.
+type Repository interface {
+	// Allocate reserva el id del cobro antes de llamar a Pey.
+	Allocate() (string, error)
+	// Create guarda el cobro y su primer intento.
+	Create(Payment) (Payment, error)
+	// Find devuelve el cobro con su intento vigente.
 	Find(paymentID string) (Payment, bool, error)
-	SettleByReference(peyID, paymentID, settledAt string) (Payment, bool, error)
+	// ListByVendor devuelve los cobros del vendedor, más recientes primero.
+	ListByVendor(vendorID string) ([]Payment, error)
+	// SettleByReference marca pagados el intento que coincide (por id de Pey o id del cobro) y su cobro.
+	SettleByReference(peyID, paymentID, paidAt string) (Payment, bool, error)
+	// RecordWebhook registra webhook-id; true si ya se había procesado.
 	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
 }
 

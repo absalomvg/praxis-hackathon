@@ -4,9 +4,8 @@ import (
 	"context"
 	"contractors-platform/backend/internal/modules/payments/definitions"
 	"contractors-platform/backend/internal/modules/payments/domain"
-	"errors"
-	"log"
 	"strings"
+	"time"
 )
 
 // CreatePayment arma el cobro, lo dirige a la cuenta del vendedor y lo guarda si Pey lo acepta.
@@ -16,16 +15,20 @@ type CreatePayment struct {
 	clients    domain.ClientDirectory
 	collector  domain.Collector
 	links      domain.Links
+	now        func() time.Time
 }
 
 // NewCreatePayment prepara el acto con el almacén, la cuenta, los clientes y Pey.
-func NewCreatePayment(repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links) *CreatePayment {
-	return &CreatePayment{repository: repository, vendors: vendors, clients: clients, collector: collector, links: links}
+func NewCreatePayment(repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links, now func() time.Time) *CreatePayment {
+	if now == nil {
+		now = time.Now
+	}
+	return &CreatePayment{repository: repository, vendors: vendors, clients: clients, collector: collector, links: links, now: now}
 }
 
 // Create valida el pedido de la pantalla, carga el cliente y la cuenta de ese vendedor y crea el cobro en Pey.
 func (act *CreatePayment) Create(ctx context.Context, input domain.Request) (domain.View, map[string]string, error) {
-	payment, fieldErrors := domain.Build(input)
+	payment, method, fieldErrors := domain.Build(input)
 	if len(fieldErrors) > 0 {
 		return domain.View{}, fieldErrors, nil
 	}
@@ -34,7 +37,7 @@ func (act *CreatePayment) Create(ctx context.Context, input domain.Request) (dom
 		return domain.View{}, fieldErrors, err
 	}
 	payment = domain.ApplyClient(payment, client)
-	if fieldErrors = domain.DirectPhoneReady(payment); len(fieldErrors) > 0 {
+	if fieldErrors = domain.DirectPhoneReady(payment, method); len(fieldErrors) > 0 {
 		return domain.View{}, fieldErrors, nil
 	}
 	account, found, err := act.vendors.Account(payment.VendorID)
@@ -47,33 +50,23 @@ func (act *CreatePayment) Create(ctx context.Context, input domain.Request) (dom
 	if !domain.AccountReady(account) {
 		return domain.View{}, map[string]string{domain.MethodField(): domain.AccountMessage()}, nil
 	}
-	if payment.Method == definitions.MethodPaymentLink && !domain.LinksReady(act.links) {
+	if method == definitions.MethodPaymentLink && !domain.LinksReady(act.links) {
 		return domain.View{}, map[string]string{domain.MethodField(): domain.LinksMessage()}, nil
 	}
 	payment.ID, err = act.repository.Allocate()
 	if err != nil {
 		return domain.View{}, nil, err
 	}
-	payment.BankAccountID = account.BankAccountID
-	path, body, ok := domain.Encode(payment, act.links)
-	if !ok {
-		return domain.View{}, nil, errors.New("el cobro no se pudo armar")
-	}
-	response, err := act.collector.Collect(ctx, path, body)
-	if err != nil {
-		log.Printf("payments: pey %s: %v", payment.ID, err)
-		return domain.View{}, nil, domain.ErrCollector
-	}
-	result, ok := domain.Decode(payment.Method, response)
-	if !ok {
-		log.Printf("payments: pey %s: respuesta sin cobro usable", payment.ID)
-		return domain.View{}, nil, domain.ErrCollector
-	}
-	saved, err := act.repository.Save(domain.Attach(payment, result))
+	now := act.now()
+	payment.Attempt, err = requestAttempt(ctx, act.collector, act.links, payment, method, account.BankAccountID, now)
 	if err != nil {
 		return domain.View{}, nil, err
 	}
-	return domain.Present(saved), nil, nil
+	saved, err := act.repository.Create(payment)
+	if err != nil {
+		return domain.View{}, nil, err
+	}
+	return domain.Present(saved, now), nil, nil
 }
 
 func (act *CreatePayment) resolveClient(payment domain.Payment) (domain.Client, map[string]string, error) {

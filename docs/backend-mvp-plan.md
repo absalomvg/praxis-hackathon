@@ -31,11 +31,11 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 - [x] **1.2** `clients.Directory.List` devuelve solo activos (lo usan cobros y el límite del plan); `Find` incluye `Archived`. Los cobros nuevos a un cliente archivado responden 422.
 
 ### Fase 2 · Ciclo de vida del cobro (`payments`) — núcleo del MVP
-- [ ] **2.1** Modelo: cobro (`status`, `version`, `paid_method`, `paid_at`, `cancelled_at`, `updated_at`, `last_reminder_at`) + tabla `payment_attempts` (método, `pey_id`, link/QR, `expires_at`, estado). Migrar los cobros existentes a cobro + 1 intento.
+- [x] **2.1** Modelo: cobro (`status`, `version`, `paid_method`, `paid_at`, `cancelled_at`, `updated_at`, `last_reminder_at`) + tabla `payment_attempts` (método, `pey_id`, link/QR, `expires_at`, estado). Migrar los cobros existentes a cobro + 1 intento.
 - [ ] **2.2** Bitácora `payment_events` (creado, editado, pagado, cancelado, recordatorio) escrita en la misma transacción que cada cambio. Fuente única para actividad e historial.
 - [ ] **2.3** Webhook: marca intento + cobro pagado con su método; pago tardío sobre `cancelled` → `paid`.
 - [ ] **2.4** Acciones: cancelar, pago manual, editar (con `version`), recordar (24 h), nuevo intento (`POST /api/payments/{id}/attempts`).
-- [ ] **2.5** Vencimiento del intento derivado de `expires_at` (sin procesos en segundo plano).
+- [x] **2.5** Vencimiento del intento derivado de `expires_at` (sin procesos en segundo plano).
 
 ### Fase 3 · Dashboard (`dashboard`, sin almacenamiento propio)
 - [ ] **3.1** Puertos de lectura sobre `payments` y `clients`.
