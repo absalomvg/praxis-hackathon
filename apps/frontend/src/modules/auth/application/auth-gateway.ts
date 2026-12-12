@@ -7,6 +7,7 @@ export interface AuthGateway {
   logIn(input: { identifier: string; pin: string }): Promise<Account>;
   logInDemo(): Promise<Account>;
   logOut(): Promise<void>;
+  deleteAccount(): Promise<void>;
   sendEmailCode(): Promise<{ devCode?: string }>;
   confirmEmail(code: string): Promise<Account>;
   startPinRecovery(identifier: string): Promise<{ devCode?: string }>;

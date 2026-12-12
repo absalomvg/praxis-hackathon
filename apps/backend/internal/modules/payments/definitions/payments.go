@@ -10,6 +10,8 @@ const (
 	FieldConcept     = "concept"
 	FieldAmount      = "amountCents"
 	FieldDueDate     = "dueDate"
+	FieldNote        = "note"
+	FieldTags        = "tags"
 	FieldMethod      = "method"
 	FieldVersion     = "version"
 	FieldPaidAt      = "paidAt"
@@ -41,6 +43,9 @@ const (
 	MessagePaidAt             = "Usa una fecha y hora válidas que no sean futuras."
 	MessageVersion            = "Envía la versión actual del cobro."
 	MessageNothingToEdit      = "Envía al menos un campo para editar."
+	MessageNote               = "Usa un máximo de 500 caracteres."
+	MessageTags               = "Usa hasta 10 etiquetas de 30 caracteres."
+	MessagePartialAmount      = "Ingresa un abono entre $0.01 y el saldo pendiente."
 	MessageReminderTooSoon    = "Ya registraste un recordatorio de este cobro en las últimas 24 horas."
 	MessageReminderNoPhone    = "El cliente no tiene teléfono para enviarle el recordatorio."
 	MessageWebhookRead        = "No fue posible leer la notificación."
@@ -86,6 +91,10 @@ const (
 	PeyPathCodiQR         = "/codi/qr"
 	PeyPathCodiPush       = "/codi/pn"
 	ConceptMaxRunes       = 40
+	MinAmountCents        = 1
+	NoteMaxRunes          = 500
+	MaxTags               = 10
+	TagMaxRunes           = 30
 	PhoneMinDigits        = 7
 	PhoneMaxDigits        = 15
 	PushPhoneDigits       = 10

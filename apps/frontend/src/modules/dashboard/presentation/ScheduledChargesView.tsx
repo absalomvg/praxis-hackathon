@@ -39,10 +39,10 @@ interface ScheduledChargesViewProps {
   readonly groups: readonly ClientGroup[];
   readonly prefill?: SchedulePrefill | null;
   readonly onClearPrefill: () => void;
-  readonly onCreateSchedule: (input: ScheduledChargeInput) => void;
-  readonly onToggleSchedule: (scheduleId: string) => void;
+  readonly onCreateSchedule: (input: ScheduledChargeInput) => Promise<void>;
+  readonly onToggleSchedule: (scheduleId: string) => Promise<void>;
   readonly onRunNow: (schedule: ScheduledCharge) => Promise<void>;
-  readonly onDeleteSchedule: (scheduleId: string) => void;
+  readonly onDeleteSchedule: (scheduleId: string) => Promise<void>;
 }
 
 export function ScheduledChargesView({
@@ -96,7 +96,7 @@ export function ScheduledChargesView({
     }
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const amountCents = pesosToCents(amount);
     if (!targetKey) {
@@ -123,23 +123,27 @@ export function ScheduledChargesView({
     const targetName = group?.name ?? client?.name ?? 'Destinatario';
     const memberCount = group ? Math.max(1, group.memberIds.length) : 1;
 
-    onCreateSchedule({
-      title: title.trim() || `${concept.trim()} · ${targetName}`,
-      targetType: isGroup ? 'group' : 'client',
-      targetId: rawId,
-      targetName,
-      memberCount,
-      concept: concept.trim(),
-      unitAmountCents: amountCents,
-      frequency,
-      nextRunDate,
-      runTime,
-      channel,
-    });
-    setFormOpen(false);
-    setTitle('');
-    setError(null);
-    onClearPrefill();
+    try {
+      await onCreateSchedule({
+        title: title.trim() || `${concept.trim()} · ${targetName}`,
+        targetType: isGroup ? 'group' : 'client',
+        targetId: rawId,
+        targetName,
+        memberCount,
+        concept: concept.trim(),
+        unitAmountCents: amountCents,
+        frequency,
+        nextRunDate,
+        runTime,
+        channel,
+      });
+      setFormOpen(false);
+      setTitle('');
+      setError(null);
+      onClearPrefill();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No fue posible guardar el cobro programado.');
+    }
   }
 
   async function handleExecuteNow(schedule: ScheduledCharge) {

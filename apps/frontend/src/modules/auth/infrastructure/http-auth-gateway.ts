@@ -106,6 +106,15 @@ export const httpAuthGateway: AuthGateway = {
     }
   },
 
+  async deleteAccount(): Promise<void> {
+    const response = await fetch('/api/auth/account', {
+      method: 'DELETE',
+      headers: { Accept: 'application/json' },
+    });
+    if (response.status === 204) return;
+    throw await parseErrorResponse(response, 'No fue posible eliminar la cuenta.');
+  },
+
   async sendEmailCode(): Promise<{ devCode?: string }> {
     return requestJson<CodeIssuedResponse>(
       '/api/auth/email-verification',

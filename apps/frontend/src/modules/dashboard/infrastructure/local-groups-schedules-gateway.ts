@@ -125,10 +125,10 @@ export function seedDemoGroupsAndSchedules(contractorId: string, clientIds: read
 }
 
 export const localGroupsGateway: GroupsGateway = {
-  list(contractorId) {
+  async list(contractorId) {
     return loadState(contractorId).groups;
   },
-  create(contractorId, input: ClientGroupInput) {
+  async create(contractorId, input: ClientGroupInput) {
     const state = loadState(contractorId);
     const created: ClientGroup = {
       groupId: makeId('grp'),
@@ -144,7 +144,7 @@ export const localGroupsGateway: GroupsGateway = {
     saveState(contractorId, state);
     return created;
   },
-  update(contractorId, groupId, input: ClientGroupInput) {
+  async update(contractorId, groupId, input: ClientGroupInput) {
     const state = loadState(contractorId);
     const index = state.groups.findIndex((item) => item.groupId === groupId);
     const existing = index >= 0 ? state.groups[index]! : undefined;
@@ -163,18 +163,19 @@ export const localGroupsGateway: GroupsGateway = {
     saveState(contractorId, state);
     return updated;
   },
-  remove(contractorId, groupId) {
+  async remove(contractorId, groupId) {
     const state = loadState(contractorId);
     state.groups = state.groups.filter((item) => item.groupId !== groupId);
+    state.schedules = state.schedules.filter((item) => item.targetType !== 'group' || item.targetId !== groupId);
     saveState(contractorId, state);
   },
 };
 
 export const localSchedulesGateway: SchedulesGateway = {
-  list(contractorId) {
+  async list(contractorId) {
     return loadState(contractorId).schedules;
   },
-  create(contractorId, input: ScheduledChargeInput) {
+  async create(contractorId, input: ScheduledChargeInput) {
     const state = loadState(contractorId);
     const count = Math.max(1, input.memberCount);
     const created: ScheduledCharge = {
@@ -198,20 +199,16 @@ export const localSchedulesGateway: SchedulesGateway = {
     saveState(contractorId, state);
     return created;
   },
-  toggleActive(contractorId, scheduleId) {
-    const state = loadState(contractorId);
-    const index = state.schedules.findIndex((item) => item.scheduleId === scheduleId);
-    if (index < 0) return null;
-    const current = state.schedules[index]!;
-    const updated: ScheduledCharge = { ...current, active: !current.active };
-    state.schedules[index] = updated;
-    saveState(contractorId, state);
-    return updated;
+  async pause(contractorId, scheduleId) {
+    return setScheduleActive(contractorId, scheduleId, false);
   },
-  markExecuted(contractorId, scheduleId) {
+  async resume(contractorId, scheduleId) {
+    return setScheduleActive(contractorId, scheduleId, true);
+  },
+  async run(contractorId, scheduleId) {
     const state = loadState(contractorId);
     const index = state.schedules.findIndex((item) => item.scheduleId === scheduleId);
-    if (index < 0) return null;
+    if (index < 0) throw new Error('No se encontró el cobro programado.');
     const current = state.schedules[index]!;
     const updated: ScheduledCharge = {
       ...current,
@@ -226,9 +223,20 @@ export const localSchedulesGateway: SchedulesGateway = {
     saveState(contractorId, state);
     return updated;
   },
-  remove(contractorId, scheduleId) {
+  async remove(contractorId, scheduleId) {
     const state = loadState(contractorId);
     state.schedules = state.schedules.filter((item) => item.scheduleId !== scheduleId);
     saveState(contractorId, state);
   },
 };
+
+function setScheduleActive(contractorId: string, scheduleId: string, active: boolean): ScheduledCharge {
+  const state = loadState(contractorId);
+  const index = state.schedules.findIndex((item) => item.scheduleId === scheduleId);
+  if (index < 0) throw new Error('No se encontró el cobro programado.');
+  const current = state.schedules[index]!;
+  const updated: ScheduledCharge = { ...current, active };
+  state.schedules[index] = updated;
+  saveState(contractorId, state);
+  return updated;
+}

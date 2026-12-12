@@ -70,7 +70,8 @@ func dashboardCharge(record payments.Charge) dashdomain.Charge {
 	}
 	return dashdomain.Charge{
 		ID: record.ID, Version: record.Version, CustomerID: record.ClientID, CustomerName: record.ClientName,
-		Concept: record.Concept, AmountCents: record.AmountCents, DueDate: record.DueDate,
+		Concept: record.Concept, AmountCents: record.AmountCents, PaidCents: record.PaidCents, DueDate: record.DueDate,
+		Note: record.Note, Tags: record.Tags,
 		Status: dashdomain.ChargeStatus(record.Status), CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 		PaidAt: record.PaidAt, PaymentMethod: dashdomain.PaymentMethod(record.PaidMethod), CancelledAt: record.CancelledAt,
 		ReminderCount: record.ReminderCount, LastReminderAt: record.LastReminderAt, EditableFields: fields,
@@ -130,13 +131,13 @@ func (adapter dashboardCommands) Cancel(contractorID, chargeID string, version i
 	return dashboardCharge(record), dashboardCommandError(err)
 }
 
-func (adapter dashboardCommands) PayManually(contractorID, chargeID string, version int, method dashdomain.PaymentMethod, paidAt string) (dashdomain.Charge, map[string]string, error) {
-	record, fieldErrors, err := adapter.commands.PayManually(contractorID, chargeID, version, string(method), paidAt)
+func (adapter dashboardCommands) PayManually(contractorID, chargeID string, version int, method dashdomain.PaymentMethod, paidAt string, amountCents *int64, note *string) (dashdomain.Charge, map[string]string, error) {
+	record, fieldErrors, err := adapter.commands.PayManually(contractorID, chargeID, version, string(method), paidAt, amountCents, note)
 	return dashboardCharge(record), fieldErrors, dashboardCommandError(err)
 }
 
-func (adapter dashboardCommands) Edit(contractorID, chargeID string, version int, concept, dueDate *string, amountCents *int64) (dashdomain.Charge, map[string]string, error) {
-	record, fieldErrors, err := adapter.commands.Edit(contractorID, chargeID, version, concept, dueDate, amountCents)
+func (adapter dashboardCommands) Edit(contractorID, chargeID string, version int, concept, dueDate *string, amountCents *int64, note *string, tags *[]string) (dashdomain.Charge, map[string]string, error) {
+	record, fieldErrors, err := adapter.commands.Edit(contractorID, chargeID, version, concept, dueDate, amountCents, note, tags)
 	return dashboardCharge(record), fieldErrors, dashboardCommandError(err)
 }
 

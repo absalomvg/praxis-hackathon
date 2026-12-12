@@ -26,9 +26,9 @@ interface GroupsViewProps {
   readonly groups: readonly ClientGroup[];
   readonly customers: readonly CustomerRowDto[];
   readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
-  readonly onCreateGroup: (input: ClientGroupInput) => void;
-  readonly onUpdateGroup: (groupId: string, input: ClientGroupInput) => void;
-  readonly onDeleteGroup: (groupId: string) => void;
+  readonly onCreateGroup: (input: ClientGroupInput) => Promise<void>;
+  readonly onUpdateGroup: (groupId: string, input: ClientGroupInput) => Promise<void>;
+  readonly onDeleteGroup: (groupId: string) => Promise<void>;
   readonly onChargeGroup: (group: ClientGroup, method: PaymentMethodDto) => Promise<void>;
   readonly onScheduleGroup: (group: ClientGroup) => void;
 }
@@ -85,7 +85,7 @@ export function GroupsView({
     );
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const amountCents = pesosToCents(unitAmount);
     if (!name.trim()) {
@@ -112,10 +112,14 @@ export function GroupsView({
       memberIds,
       defaultFrequency: frequency,
     };
-    if (editingId) onUpdateGroup(editingId, payload);
-    else onCreateGroup(payload);
-    setFormOpen(false);
-    setEditingId(null);
+    try {
+      if (editingId) await onUpdateGroup(editingId, payload);
+      else await onCreateGroup(payload);
+      setFormOpen(false);
+      setEditingId(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'No fue posible guardar el grupo.');
+    }
   }
 
   async function handleRunGroupCharge(group: ClientGroup) {
@@ -274,7 +278,7 @@ export function GroupsView({
             const validMembers = group.memberIds.filter((id) =>
               customers.some((c) => c.customerId === id),
             );
-            const memberCount = validMembers.length || group.memberIds.length;
+            const memberCount = validMembers.length;
             const totalCents = group.unitAmountCents * memberCount;
             const busy = chargingGroupId === group.groupId;
 

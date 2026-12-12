@@ -58,6 +58,45 @@ func TestPayManuallyRules(t *testing.T) {
 	}
 }
 
+func TestPartialManualPaymentKeepsTheChargePending(t *testing.T) {
+	payment := readyPayment(definitions.MethodPaymentLink)
+	payment.AmountCents = 10_000
+	half := int64(4_000)
+	note := "Abono en efectivo"
+	change, fieldErrors, err := PayManually(payment, ManualPayment{Version: 1, Method: definitions.PaidCash, AmountCents: &half, Note: &note}, testNow)
+	if err != nil || len(fieldErrors) > 0 || change.Payment.Status != definitions.ChargePending || change.Payment.PaidCents != half ||
+		change.Payment.PaidAt != "" || change.Payment.Note != note || change.Event.AmountCents != half {
+		t.Fatalf("partial: %v %v %+v", err, fieldErrors, change)
+	}
+	rest, fieldErrors, err := PayManually(change.Payment, ManualPayment{Version: 2, Method: definitions.PaidTransfer}, testNow.Add(time.Hour))
+	if err != nil || len(fieldErrors) > 0 || rest.Payment.Status != definitions.ChargePaid || rest.Payment.PaidCents != payment.AmountCents ||
+		rest.Event.AmountCents != payment.AmountCents-half || rest.Payment.Note != note {
+		t.Fatalf("remainder: %v %v %+v", err, fieldErrors, rest)
+	}
+	over := int64(9_000)
+	if _, fieldErrors, err := PayManually(change.Payment, ManualPayment{Version: 2, Method: definitions.PaidCash, AmountCents: &over}, testNow); err != nil || fieldErrors[definitions.FieldAmount] == "" {
+		t.Fatalf("over remainder: %v %v", err, fieldErrors)
+	}
+}
+
+func TestNoteAndTagsStayEditableAfterPayment(t *testing.T) {
+	payment := readyPayment(definitions.MethodPaymentLink)
+	paid, _, err := PayManually(payment, ManualPayment{Version: 1, Method: definitions.PaidCash}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note := "Recibí el efectivo"
+	tags := []string{" Obra ", "obra", "Mensualidad"}
+	change, fieldErrors, err := ApplyEdit(paid.Payment, Edit{Version: 2, Note: &note, Tags: &tags}, testNow)
+	if err != nil || len(fieldErrors) > 0 || change.Payment.Note != note || len(change.Payment.Tags) != 2 || change.Payment.Tags[0] != "obra" {
+		t.Fatalf("note on paid charge: %v %v %+v", err, fieldErrors, change.Payment)
+	}
+	concept := "Otro"
+	if _, _, err := ApplyEdit(paid.Payment, Edit{Version: 2, Concept: &concept}, testNow); !errors.Is(err, ErrNotEditable) {
+		t.Fatalf("concept on a paid charge: %v", err)
+	}
+}
+
 func TestApplyEditRules(t *testing.T) {
 	payment := activeQR()
 	concept, amount := "Mensualidad diciembre", int64(20000)

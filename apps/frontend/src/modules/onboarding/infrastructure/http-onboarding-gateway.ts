@@ -9,7 +9,7 @@ import { OnboardingError, type OnboardingGateway } from '../application/onboardi
 async function parseErrorResponse(response: Response, fallbackMessage: string): Promise<OnboardingError> {
   try {
     const error: ApiErrorResponse = await response.json();
-    return new OnboardingError(error.message, error.errors, response.status, error.code);
+    return new OnboardingError(error.message, error.errors ?? {}, response.status, error.code);
   } catch {
     return new OnboardingError(fallbackMessage, {}, response.status);
   }
@@ -54,6 +54,18 @@ export const httpOnboardingGateway: OnboardingGateway = {
     });
     if (!response.ok) {
       throw await parseErrorResponse(response, 'No fue posible consultar el registro. Inténtalo de nuevo.');
+    }
+    const data: OnboardingDto = await response.json();
+    return { ...data, client: { ...data.client } };
+  },
+
+  async retryBank(id) {
+    const response = await fetch(`/api/onboarding/${encodeURIComponent(id)}/bank-account/retry`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      throw await parseErrorResponse(response, 'No fue posible registrar la cuenta bancaria.');
     }
     const data: OnboardingDto = await response.json();
     return { ...data, client: { ...data.client } };

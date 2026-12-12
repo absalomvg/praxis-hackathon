@@ -5,6 +5,7 @@ export interface OnboardingGateway {
   create(input: OnboardingInput): Promise<Onboarding>;
   update(id: string, input: UpdateOnboardingProfileRequest): Promise<Onboarding>;
   find(id: string, signal?: AbortSignal): Promise<Onboarding>;
+  retryBank(id: string): Promise<Onboarding>;
 }
 
 export class OnboardingError extends Error {

@@ -7,6 +7,7 @@ import type {
   DashboardErrorCode,
   DashboardProfileDto,
   DashboardSummaryDto,
+  DashboardTrendDto,
   PaymentMethod,
   UpdateDashboardChargeRequest,
   VendorClientDto,
@@ -75,6 +76,7 @@ interface StoredCustomer {
   readonly phone: string;
   readonly email: string;
   readonly business?: CustomerBusinessDetails;
+  readonly archivedAt?: string;
 }
 
 type StoredCharge = Omit<DashboardChargeDto, 'overdue' | 'editableFields' | 'customerName'> & {
@@ -160,6 +162,7 @@ function seed(today: string): WorkspaceState {
     customerId,
     concept,
     amountCents,
+    paidCents: 0,
     dueDate: addDays(today, dueInDays),
     status: 'pending',
     createdAt: instant(addDays(today, -createdDaysAgo), '09:00:00'),
@@ -177,6 +180,7 @@ function seed(today: string): WorkspaceState {
     {
       ...base('ch_003', 'cus_roble', 'Mantenimiento eléctrico sucursal', 90_000, 8, -1),
       status: 'paid',
+      paidCents: 90_000,
       paidAt: instant(addDays(today, -3), '12:30:00'),
       paymentMethod: 'codi',
       version: 2,
@@ -185,6 +189,7 @@ function seed(today: string): WorkspaceState {
     {
       ...base('ch_004', 'cus_lucia', 'Uniforme e inscripción', 120_000, 10, -4),
       status: 'paid',
+      paidCents: 120_000,
       paidAt: instant(addDays(today, -5), '18:10:00'),
       paymentMethod: 'cash',
       reminderCount: 1,
@@ -215,6 +220,7 @@ const MOCK_PROFILE: DashboardProfileDto = {
     taxRegime: 'RESICO',
     taxpayerType: 'individual',
     clabeLast4: '7771',
+    bankReady: true,
   },
   firstCustomer: { name: 'Mateo Hernández', phone: '5541238910', email: 'mateo@ejemplo.mx' },
   onboarding: { status: 'complete', pendingFields: [] },
@@ -241,6 +247,8 @@ function toVendorClient(contractorId: string, customer: StoredCustomer): VendorC
     ...(customer.business?.activity ? { activity: customer.business.activity } : {}),
     ...(customer.business?.taxRegime ? { taxRegime: customer.business.taxRegime } : {}),
     ...(customer.business?.fiscalAddress ? { fiscalAddress: customer.business.fiscalAddress } : {}),
+    archived: Boolean(customer.archivedAt),
+    ...(customer.archivedAt ? { archivedAt: customer.archivedAt } : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -324,6 +332,7 @@ export function createMockDashboard(): MockDashboard {
   }
 
   const isOverdue = (charge: StoredCharge) => charge.status === 'pending' && charge.dueDate < today();
+  const owed = (charge: StoredCharge) => Math.max(charge.amountCents - charge.paidCents, 0);
 
   function view(state: WorkspaceState, charge: StoredCharge): DashboardChargeDto {
     const { customerNameOverride, ...rest } = charge;
@@ -385,8 +394,8 @@ export function createMockDashboard(): MockDashboard {
       name: customerDisplayName(customer),
       standing,
       balance: {
-        outstandingCents: pending.reduce((sum, charge) => sum + charge.amountCents, 0),
-        overdueCents: overdue.reduce((sum, charge) => sum + charge.amountCents, 0),
+        outstandingCents: pending.reduce((sum, charge) => sum + owed(charge), 0),
+        overdueCents: overdue.reduce((sum, charge) => sum + owed(charge), 0),
       },
       lastPayment: lastPaid ? { amountCents: lastPaid.amountCents, paidAt: lastPaid.paidAt!, method: lastPaid.paymentMethod! } : null,
       nextDueDate: upcoming[0] ?? null,
@@ -400,7 +409,15 @@ export function createMockDashboard(): MockDashboard {
     },
 
     async list(contractorId) {
-      return getState(contractorId).customers.map((customer) => toVendorClient(contractorId, customer));
+      return getState(contractorId).customers
+        .filter((customer) => !customer.archivedAt)
+        .map((customer) => toVendorClient(contractorId, customer));
+    },
+
+    async listArchived(contractorId) {
+      return getState(contractorId).customers
+        .filter((customer) => customer.archivedAt)
+        .map((customer) => toVendorClient(contractorId, customer));
     },
 
     async createCustomer(contractorId, input: NewCustomerInput) {
@@ -445,6 +462,7 @@ export function createMockDashboard(): MockDashboard {
         phone: normalized.phone,
         email: normalized.email,
         ...(normalized.business ? { business: normalized.business } : {}),
+        ...(target.archivedAt ? { archivedAt: target.archivedAt } : {}),
       };
       const nextState: WorkspaceState = {
         ...state,
@@ -452,6 +470,32 @@ export function createMockDashboard(): MockDashboard {
       };
       saveState(contractorId, nextState);
       return toVendorClient(contractorId, updatedCustomer);
+    },
+
+    async archive(contractorId, customerId) {
+      const state = getState(contractorId);
+      const target = state.customers.find((customer) => customer.customerId === customerId);
+      if (!target) fail(404, MESSAGES.customerNotFound);
+      if (target.archivedAt) return toVendorClient(contractorId, target);
+      const archived: StoredCustomer = { ...target, archivedAt: now() };
+      saveState(contractorId, {
+        ...state,
+        customers: state.customers.map((customer) => (customer.customerId === customerId ? archived : customer)),
+      });
+      return toVendorClient(contractorId, archived);
+    },
+
+    async unarchive(contractorId, customerId) {
+      const state = getState(contractorId);
+      const target = state.customers.find((customer) => customer.customerId === customerId);
+      if (!target) fail(404, MESSAGES.customerNotFound);
+      if (!target.archivedAt) return toVendorClient(contractorId, target);
+      const restored: StoredCustomer = { ...target, archivedAt: undefined };
+      saveState(contractorId, {
+        ...state,
+        customers: state.customers.map((customer) => (customer.customerId === customerId ? restored : customer)),
+      });
+      return toVendorClient(contractorId, restored);
     },
 
     async summary(contractorId, query = {}) {
@@ -464,6 +508,7 @@ export function createMockDashboard(): MockDashboard {
       const pending = state.charges.filter((charge) => charge.status === 'pending');
       const overdue = pending.filter(isOverdue);
       const sum = (list: StoredCharge[]) => list.reduce((total, charge) => total + charge.amountCents, 0);
+      const sumOwed = (list: StoredCharge[]) => list.reduce((total, charge) => total + owed(charge), 0);
       const customersOf = (list: StoredCharge[]) => new Set(list.map((charge) => charge.customerId)).size;
       const codi = paid.filter((charge) => charge.paymentMethod === 'codi');
       const allRows = state.customers.map((customer) => buildCustomerRow(state, customer));
@@ -478,9 +523,9 @@ export function createMockDashboard(): MockDashboard {
         currency: 'MXN',
         generatedAt: now(),
         collected: { amountCents: sum(paid), count: paid.length, changePercent: null },
-        outstanding: { amountCents: sum(pending), count: pending.length, customerCount: customersOf(pending) },
+        outstanding: { amountCents: sumOwed(pending), count: pending.length, customerCount: customersOf(pending) },
         overdue: {
-          amountCents: sum(overdue),
+          amountCents: sumOwed(overdue),
           count: overdue.length,
           customerCount: customersOf(overdue),
           oldestDaysOverdue: overdue.length ? Math.max(...overdue.map((charge) => daysBetween(charge.dueDate, today()))) : null,
@@ -505,7 +550,7 @@ export function createMockDashboard(): MockDashboard {
           const list = paid.filter((charge) => charge.paymentMethod === method);
           return { method, amountCents: sum(list), count: list.length };
         }),
-        customers: { active: state.customers.length, plan: 'free', limit: FREE_PLAN_CUSTOMER_LIMIT },
+        customers: { active: state.customers.filter((customer) => !customer.archivedAt).length, plan: 'free', limit: FREE_PLAN_CUSTOMER_LIMIT },
         topDebtors: debtors.map((row) => ({
           customerId: row.customerId,
           name: row.name,
@@ -514,6 +559,42 @@ export function createMockDashboard(): MockDashboard {
           oldestDueDate: row.oldestDueDate!,
         })),
       } satisfies DashboardSummaryDto;
+    },
+
+    async trend(contractorId, query = {}) {
+      const state = getState(contractorId);
+      const to = query.to ?? today();
+      const from = query.from ?? `${to.slice(0, 8)}01`;
+      const buckets: DashboardTrendDto['buckets'] = [];
+      let cursor = from;
+      while (cursor <= to && buckets.length < 366) {
+        buckets.push({ start: cursor, end: cursor, collectedCents: 0, paidCount: 0, issuedCents: 0, issuedCount: 0 });
+        const next = new Date(Date.parse(`${cursor}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+        if (next <= cursor) break;
+        cursor = next;
+      }
+      const slot = (day: string) => buckets.find((bucket) => day >= bucket.start && day <= bucket.end);
+      for (const charge of state.charges) {
+        const issued = slot(charge.createdAt.slice(0, 10));
+        if (issued) {
+          issued.issuedCents += charge.amountCents;
+          issued.issuedCount += 1;
+        }
+        if (charge.paidCents > 0) {
+          const collected = slot((charge.paidAt ?? charge.updatedAt).slice(0, 10));
+          if (collected) {
+            collected.collectedCents += charge.paidCents;
+            collected.paidCount += 1;
+          }
+        }
+      }
+      return {
+        contractorId,
+        period: { from, to, timezone: DASHBOARD_TIMEZONE },
+        currency: 'MXN',
+        granularity: query.granularity ?? 'day',
+        buckets,
+      } satisfies DashboardTrendDto;
     },
 
     async charges(contractorId, query: ChargesQuery = {}) {
@@ -538,6 +619,50 @@ export function createMockDashboard(): MockDashboard {
       };
     },
 
+    async charge(contractorId, chargeId) {
+      const state = getState(contractorId);
+      const stored = findCharge(state, chargeId);
+      const charge = view(state, stored);
+      return {
+        charge,
+        timeline: [
+          {
+            id: `${charge.chargeId}-created`,
+            type: 'charge_created' as const,
+            occurredAt: charge.createdAt,
+            customerId: charge.customerId,
+            customerName: charge.customerName,
+            chargeId: charge.chargeId,
+            concept: charge.concept,
+            amountCents: charge.amountCents,
+            paymentMethod: null,
+          },
+        ],
+      };
+    },
+
+    async activity(contractorId, query = {}) {
+      const state = getState(contractorId);
+      const items = [...state.charges]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((charge) => ({
+          id: `${charge.chargeId}-created`,
+          type: 'charge_created' as const,
+          occurredAt: charge.createdAt,
+          customerId: charge.customerId,
+          customerName: customerName(state, charge.customerId),
+          chargeId: charge.chargeId,
+          concept: charge.concept,
+          amountCents: charge.amountCents,
+          paymentMethod: null,
+        }));
+      const start = query.cursor ? Number(query.cursor) : 0;
+      const limit = query.limit ?? 20;
+      const page = items.slice(Number.isFinite(start) ? start : 0, (Number.isFinite(start) ? start : 0) + limit);
+      const next = (Number.isFinite(start) ? start : 0) + limit;
+      return { items: page, nextCursor: next < items.length ? String(next) : null };
+    },
+
     async customers(contractorId, query = {}) {
       const state = getState(contractorId);
       const term = query.search ? normalize(query.search) : '';
@@ -555,6 +680,7 @@ export function createMockDashboard(): MockDashboard {
         return fields.some((value) => value && normalize(value).includes(term));
       };
       const all = state.customers
+        .filter((customer) => !customer.archivedAt)
         .filter(matchesTerm)
         .map((customer) => buildCustomerRow(state, customer));
       return {
@@ -596,12 +722,20 @@ export function createMockDashboard(): MockDashboard {
       checkVersion(charge, body.version);
       if (charge.status !== 'pending') fail(409, MESSAGES.chargeNotPayable, 'charge_not_payable');
       if (!MANUAL_PAYMENT_METHODS.includes(body.method)) fail(422, MESSAGES.invalidCharge, undefined, { method: 'Elige un método válido.' });
+      const remainder = owed(charge);
+      const pay = body.amountCents ?? remainder;
+      if (!Number.isInteger(pay) || pay < AMOUNT_MIN_CENTS || pay > remainder) {
+        fail(422, MESSAGES.invalidCharge, undefined, { amountCents: 'Ingresa un abono entre $0.01 y el saldo pendiente.' });
+      }
+      const paidCents = charge.paidCents + pay;
+      const settled = paidCents >= charge.amountCents;
       return saveCharge(contractorId, {
         ...charge,
-        status: 'paid',
-        paymentMethod: body.method,
-        paidAt: body.paidAt ?? now(),
-        note: body.note?.trim() || charge.note,
+        paidCents,
+        status: settled ? 'paid' : 'pending',
+        paymentMethod: settled ? body.method : charge.paymentMethod,
+        paidAt: settled ? (body.paidAt ?? now()) : charge.paidAt,
+        note: body.note === undefined ? charge.note : body.note.trim() || null,
       });
     },
 
@@ -629,6 +763,7 @@ export function createMockDashboard(): MockDashboard {
         customerNameOverride: resolvedName,
         concept: input.concept.trim(),
         amountCents: input.amountCents,
+        paidCents: 0,
         dueDate: input.dueDate,
         status: 'pending',
         createdAt: now(),
@@ -688,6 +823,7 @@ export function createMockDashboard(): MockDashboard {
         paymentMethod: result.charge.paymentMethod,
         cancelledAt: result.charge.cancelledAt,
         reminderCount: result.charge.reminderCount,
+        paidCents: result.charge.paidCents,
         note: result.charge.note,
         tags: [...result.charge.tags],
       };
@@ -704,6 +840,7 @@ export function createMockDashboard(): MockDashboard {
       return saveCharge(contractorId, {
         ...target,
         status: 'paid',
+        paidCents: target.amountCents,
         paymentMethod: method,
         paidAt: now(),
       });
@@ -713,7 +850,20 @@ export function createMockDashboard(): MockDashboard {
       const state = getState(contractorId);
       const charge = findCharge(state, chargeId);
       if (charge.status !== 'pending') fail(409, MESSAGES.chargeNotPayable, 'charge_not_payable');
-      return saveCharge(contractorId, { ...charge, reminderCount: charge.reminderCount + 1 });
+      return {
+        charge: saveCharge(contractorId, { ...charge, reminderCount: charge.reminderCount + 1 }),
+        whatsappUrl: 'https://wa.me/?text=recordatorio',
+      };
+    },
+
+    async requestAttempt(contractorId, chargeId, method) {
+      const state = getState(contractorId);
+      const charge = findCharge(state, chargeId);
+      return {
+        charge: view(state, charge),
+        method,
+        attempt: { method, status: 'active' as const, createdAt: now() },
+      };
     },
 
     simulateProviderPayment(contractorId = MOCK_CONTRACTOR_ID) {
@@ -722,7 +872,7 @@ export function createMockDashboard(): MockDashboard {
         .filter((charge) => charge.status === 'pending')
         .sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
       if (!next) return null;
-      saveCharge(contractorId, { ...next, status: 'paid', paymentMethod: 'codi', paidAt: now() });
+      saveCharge(contractorId, { ...next, status: 'paid', paidCents: next.amountCents, paymentMethod: 'codi', paidAt: now() });
       return next.chargeId;
     },
 

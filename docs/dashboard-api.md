@@ -14,13 +14,13 @@ Base: `/api/contractors/{contractorId}/dashboard`. Todas las rutas implementadas
 |---|---|---|
 | `GET /profile` | Encabezado: datos del negocio y onboarding pendiente | Implementado |
 | `GET /summary?from&to` | Tarjetas de KPIs | Implementado |
-| `GET /trend?from&to&granularity` | Gráfica de cobrado contra cobros emitidos | Contrato |
+| `GET /trend?from&to&granularity` | Gráfica de cobrado contra cobros emitidos | Implementado |
 | `GET /customers?standing&search&sort&limit&cursor` | Tabla "quién me debe", con pestañas por estado | Implementado |
 | `GET /customers/{customerId}?limit&cursor` | Detalle del cliente y su historial | Implementado |
 | `GET /charges?status&overdue&customerId&tag&search&from&to&sort&limit&cursor` | Tabla de cobros, con totales | Implementado |
 | `GET /charges/{chargeId}` | Detalle del cobro y su historial de eventos | Implementado |
 | `GET /activity?limit&cursor` | Actividad reciente (bitácora de cobros) | Implementado |
-| `GET /events` (SSE) | Sello PAGADO en vivo | Contrato |
+| `GET /events` (SSE) | Sello PAGADO en vivo | Implementado |
 
 ### Actualizar
 
@@ -31,7 +31,7 @@ Base: `/api/contractors/{contractorId}/dashboard`. Todas las rutas implementadas
 | `POST /charges/{chargeId}/manual-payment` | Marcar pagado en efectivo, por transferencia u otro | `pending` |
 | `POST /charges/{chargeId}/cancel` | Cancelar | `pending` |
 
-Cada cobro trae `editableFields`, así que la interfaz no tiene que repetir estas reglas. La regla vive en el módulo de cobros (`payments/domain.EditableFields`); el dashboard solo la muestra. Notas y etiquetas aún no se admiten.
+Cada cobro trae `editableFields`, así que la interfaz no tiene que repetir estas reglas. La regla vive en el módulo de cobros (`payments/domain.EditableFields`); el dashboard solo la muestra. Nota y etiquetas se editan en cualquier estado y no salen en el enlace de pago. Un abono manual menor al saldo deja el cobro en `pending`; un webhook de Pey liquida el saldo restante.
 
 **Concurrencia:** todo cambio envía la `version` del cobro. Si cambió mientras tanto (por ejemplo, el cliente pagó por CoDi mientras se editaba el monto), la respuesta es 409 `version_conflict`: hay que volver a pedir el cobro y reintentar.
 

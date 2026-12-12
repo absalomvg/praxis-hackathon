@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"contractors-platform/backend/internal/modules/onboarding/definitions"
 	"contractors-platform/backend/internal/modules/onboarding/domain"
 	"crypto/rand"
 	"encoding/hex"
@@ -105,6 +106,20 @@ func (repository *MemoryRepository) RecordBankAccount(user domain.User) (domain.
 	stored.CodiStatus = user.CodiStatus
 	repository.records[user.ID] = stored
 	return cloneUser(stored), nil
+}
+
+// BanksToRefresh lists businesses with a Pey bank id whose CoDi status can still change.
+func (repository *MemoryRepository) BanksToRefresh() ([]domain.User, error) {
+	repository.mutex.RLock()
+	defer repository.mutex.RUnlock()
+	users := make([]domain.User, 0)
+	for _, user := range repository.records {
+		if user.BankAccountID == "" || user.CodiStatus == definitions.CodiActive || user.CodiStatus == definitions.CodiError {
+			continue
+		}
+		users = append(users, cloneUser(user))
+	}
+	return users, nil
 }
 
 // Find busca un usuario por id.

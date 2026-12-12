@@ -6,6 +6,7 @@ import {
   MANUAL_PAYMENT_METHODS,
   NOTE_MAX_LENGTH,
   PAYMENT_METHOD_LABELS,
+  TAG_MAX_LENGTH,
   canEdit,
   formatMxnCents,
 } from '../domain/dashboard';
@@ -18,14 +19,14 @@ interface ChargeActionModalProps {
   readonly modalErrors: Record<string, string>;
   readonly busy: boolean;
   readonly onClose: () => void;
-  readonly onSendReminder: (charge: DashboardChargeDto, channel: 'WhatsApp' | 'Correo') => void;
+  readonly onSendReminder: (charge: DashboardChargeDto) => void;
   readonly onManualPayment: (event: FormEvent<HTMLFormElement>, charge: DashboardChargeDto) => void;
   readonly onCancelCharge: (event: FormEvent<HTMLFormElement>, charge: DashboardChargeDto) => void;
   readonly onEditCharge: (event: FormEvent<HTMLFormElement>, charge: DashboardChargeDto) => void;
 }
 
 const MODAL_TITLES: Record<ChargeActionKind, string> = {
-  reminder: 'Enviar recordatorio',
+  reminder: 'Recordatorio por WhatsApp',
   payment: 'Registrar pago manual',
   cancel: 'Cancelar cobro',
   edit: 'Editar cobro',
@@ -83,17 +84,9 @@ export function ChargeActionModal({
               type="button"
               disabled={busy}
               className="db-btn-accent"
-              onClick={() => onSendReminder(modal.charge, 'WhatsApp')}
+              onClick={() => onSendReminder(modal.charge)}
             >
-              WhatsApp
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              className="db-btn-primary"
-              onClick={() => onSendReminder(modal.charge, 'Correo')}
-            >
-              Correo electrónico
+              Abrir borrador de WhatsApp
             </button>
             <button type="button" className="db-btn-secondary" onClick={onClose}>
               Cerrar
@@ -103,6 +96,25 @@ export function ChargeActionModal({
 
         {modal.kind === 'payment' && (
           <form className="db-stack" onSubmit={(event) => onManualPayment(event, modal.charge)}>
+            <p className="db-muted">
+              Saldo pendiente{' '}
+              <strong className="tabular">
+                {formatMxnCents(Math.max(modal.charge.amountCents - modal.charge.paidCents, 0))}
+              </strong>
+              {modal.charge.paidCents > 0 ? ` · ya abonado ${formatMxnCents(modal.charge.paidCents)}` : ''}
+            </p>
+            <div className="form-field">
+              <label htmlFor="manual-amount">Abono (MXN)</label>
+              <input
+                id="manual-amount"
+                name="amount"
+                type="number"
+                min="0.01"
+                step="0.01"
+                defaultValue={Math.max(modal.charge.amountCents - modal.charge.paidCents, 0) / 100}
+              />
+              {modalErrors.amountCents && <span className="field-error">{modalErrors.amountCents}</span>}
+            </div>
             <div className="form-field">
               <label htmlFor="manual-method">Método de pago recibido</label>
               <select id="manual-method" name="method" defaultValue={'cash' satisfies ManualPaymentMethod}>
@@ -115,11 +127,11 @@ export function ChargeActionModal({
             </div>
             <div className="form-field">
               <label htmlFor="manual-note">Nota privada (opcional)</label>
-              <input id="manual-note" name="note" maxLength={NOTE_MAX_LENGTH} placeholder="Ej. Pagó al entregar el trabajo" />
+              <textarea id="manual-note" name="note" maxLength={NOTE_MAX_LENGTH} rows={2} defaultValue={modal.charge.note ?? ''} />
             </div>
             <div className="db-row-actions">
               <button type="submit" disabled={busy} className="db-btn-accent">
-                {busy ? 'Guardando...' : 'Marcar como pagado'}
+                {busy ? 'Guardando...' : 'Registrar pago'}
               </button>
               <button type="button" className="db-btn-secondary" onClick={onClose}>
                 Cerrar
@@ -147,11 +159,12 @@ export function ChargeActionModal({
 
         {modal.kind === 'edit' && (
           <form className="db-stack" onSubmit={(event) => onEditCharge(event, modal.charge)}>
-            {!canEdit(modal.charge, 'concept') && (
-              <p className="db-muted">
-                Este cobro está {modal.charge.status === 'paid' ? 'pagado' : 'cancelado'}: solo puedes actualizar la nota privada y las etiquetas.
-              </p>
-            )}
+            {!canEdit(modal.charge, 'concept') &&
+              !canEdit(modal.charge, 'dueDate') &&
+              !canEdit(modal.charge, 'amountCents') &&
+              (canEdit(modal.charge, 'note') || canEdit(modal.charge, 'tags')) && (
+                <p className="db-muted">El concepto, el monto y la fecha ya no se pueden cambiar.</p>
+              )}
             <div className="form-field">
               <label htmlFor="edit-concept">{CHARGE_FIELD_LABELS.concept}</label>
               <input
@@ -191,12 +204,26 @@ export function ChargeActionModal({
             </div>
             <div className="form-field">
               <label htmlFor="edit-note">{CHARGE_FIELD_LABELS.note}</label>
-              <input id="edit-note" name="note" maxLength={NOTE_MAX_LENGTH} defaultValue={modal.charge.note ?? ''} />
+              <textarea
+                id="edit-note"
+                name="note"
+                maxLength={NOTE_MAX_LENGTH}
+                rows={2}
+                defaultValue={modal.charge.note ?? ''}
+                disabled={!canEdit(modal.charge, 'note')}
+              />
               {modalErrors.note && <span className="field-error">{modalErrors.note}</span>}
             </div>
             <div className="form-field">
-              <label htmlFor="edit-tags">{CHARGE_FIELD_LABELS.tags} (separadas por coma)</label>
-              <input id="edit-tags" name="tags" defaultValue={modal.charge.tags.join(', ')} />
+              <label htmlFor="edit-tags">{CHARGE_FIELD_LABELS.tags}</label>
+              <input
+                id="edit-tags"
+                name="tags"
+                maxLength={TAG_MAX_LENGTH * 10}
+                defaultValue={modal.charge.tags.join(', ')}
+                placeholder="obra, mensualidad"
+                disabled={!canEdit(modal.charge, 'tags')}
+              />
               {modalErrors.tags && <span className="field-error">{modalErrors.tags}</span>}
             </div>
             <div className="db-row-actions">

@@ -14,8 +14,7 @@ import (
 // Sources are the ports the dashboard reads and acts through (it owns no data).
 type Sources = application.Sources
 
-// Register mounts the implemented dashboard routes protected by guard.
-// Trend and the events stream remain contract-only.
+// Register mounts the dashboard routes protected by guard.
 func Register(mux *http.ServeMux, sources Sources, guard access.Guard) {
 	handler := presentation.New(application.New(sources))
 	mux.HandleFunc(
@@ -23,11 +22,13 @@ func Register(mux *http.ServeMux, sources Sources, guard access.Guard) {
 		guard.Contractor(presentation.PathParamContractorID, handler.Profile),
 	)
 	mux.HandleFunc(presentation.SummaryRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Summary))
+	mux.HandleFunc(presentation.TrendRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Trend))
 	mux.HandleFunc(presentation.ChargesRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charges))
 	mux.HandleFunc(presentation.ChargeRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charge))
 	mux.HandleFunc(presentation.CustomersRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Customers))
 	mux.HandleFunc(presentation.CustomerRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Customer))
 	mux.HandleFunc(presentation.ActivityRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Activity))
+	mux.HandleFunc(presentation.EventsRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Events))
 	mux.HandleFunc(presentation.UpdateChargeRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.UpdateCharge))
 	mux.HandleFunc(presentation.ManualPaymentRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.RecordManualPayment))
 	mux.HandleFunc(presentation.CancelChargeRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.CancelCharge))

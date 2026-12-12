@@ -68,8 +68,68 @@ export interface VendorClientDto {
   activity?: string;
   taxRegime?: string;
   fiscalAddress?: string;
+  /** Inactive clients stay stored and keep their charges. They leave the default list. */
+  archived: boolean;
+  archivedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export type ScheduleFrequencyDto = "once" | "weekly" | "biweekly" | "monthly" | "bimonthly";
+export type ScheduleChannelDto = "PAYMENT_LINK_WA" | "CODI_PUSH" | "PAYMENT_LINK";
+export type ScheduleTargetDto = "client" | "group";
+
+/** Named set of active clients. Charges are still created by POST /api/payments or by running a schedule. */
+export interface ClientGroupDto {
+  groupId: string;
+  name: string;
+  description: string;
+  defaultConcept: string;
+  unitAmountCents: number;
+  memberIds: string[];
+  defaultFrequency?: ScheduleFrequencyDto;
+  createdAt: string;
+}
+
+export interface ClientGroupWriteDto {
+  name: string;
+  description: string;
+  defaultConcept: string;
+  unitAmountCents: number;
+  memberIds: string[];
+  defaultFrequency?: ScheduleFrequencyDto;
+}
+
+/** Recurring charge template. memberCount and targetName are derived when the schedule is read. */
+export interface ScheduledChargeDto {
+  scheduleId: string;
+  title: string;
+  targetType: ScheduleTargetDto;
+  targetId: string;
+  targetName: string;
+  memberCount: number;
+  concept: string;
+  unitAmountCents: number;
+  totalAmountCents: number;
+  frequency: ScheduleFrequencyDto;
+  nextRunDate: string;
+  runTime: string;
+  channel: ScheduleChannelDto;
+  active: boolean;
+  lastRunAt?: string;
+  createdAt: string;
+}
+
+export interface ScheduledChargeWriteDto {
+  title: string;
+  targetType: ScheduleTargetDto;
+  targetId: string;
+  concept: string;
+  unitAmountCents: number;
+  frequency: ScheduleFrequencyDto;
+  nextRunDate: string;
+  runTime: string;
+  channel: ScheduleChannelDto;
 }
 
 export type PaymentStatusDto = "PENDING_PAYMENT" | "SETTLED" | "CANCELLED";
@@ -267,6 +327,8 @@ export interface DashboardProfileDto {
     clabeLast4: string | null;
     /** Pey / Banxico activation status of the deposit account (ACTIVE, PROCESSING, PENDING, ERROR). */
     codiStatus?: string;
+    /** True when Pey has accepted the CLABE and charges can settle there. */
+    bankReady: boolean;
   };
   /** Customer captured in onboarding (`client`): receives the first charge. */
   firstCustomer: { name: string; phone: string; email: string };
@@ -389,6 +451,8 @@ export interface DashboardChargeDto {
   paymentMethod: PaymentMethod | null;
   cancelledAt: string | null;
   reminderCount: number;
+  /** Already collected. The customer still owes amountCents - paidCents while the charge is pending. */
+  paidCents: number;
   /** Private; never shown to the customer. */
   note: string | null;
   tags: string[];
@@ -425,7 +489,7 @@ export interface DashboardChargesDto {
 
 export interface DashboardChargeDetailDto {
   charge: DashboardChargeDto;
-  /** Oldest first. */
+  /** Newest first, from payment_events. */
   timeline: ActivityItemDto[];
 }
 
@@ -445,6 +509,8 @@ export interface ManualPaymentRequest {
   method: ManualPaymentMethod;
   /** ISO date-time; default now. */
   paidAt?: string;
+  /** Omitted pays the remainder. A smaller amount leaves the charge pending. */
+  amountCents?: number;
   note?: string;
 }
 

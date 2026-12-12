@@ -13,7 +13,10 @@ type Charge struct {
 	CustomerName   string
 	Concept        string
 	AmountCents    int64
+	PaidCents      int64
 	DueDate        string
+	Note           string
+	Tags           []string
 	Status         ChargeStatus
 	CreatedAt      string
 	UpdatedAt      string
@@ -81,8 +84,8 @@ type CustomersSource interface {
 // or field errors (422).
 type ChargeCommands interface {
 	Cancel(contractorID, chargeID string, version int) (Charge, error)
-	PayManually(contractorID, chargeID string, version int, method PaymentMethod, paidAt string) (Charge, map[string]string, error)
-	Edit(contractorID, chargeID string, version int, concept, dueDate *string, amountCents *int64) (Charge, map[string]string, error)
+	PayManually(contractorID, chargeID string, version int, method PaymentMethod, paidAt string, amountCents *int64, note *string) (Charge, map[string]string, error)
+	Edit(contractorID, chargeID string, version int, concept, dueDate *string, amountCents *int64, note *string, tags *[]string) (Charge, map[string]string, error)
 }
 
 // Errors of ChargeCommands, mapped to ErrorCode values by the presentation.

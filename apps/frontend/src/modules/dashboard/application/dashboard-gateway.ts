@@ -2,15 +2,20 @@ import type {
   CancelChargeRequest,
   ChargesQuery,
   CustomersQuery,
+  DashboardActivityDto,
+  DashboardChargeDetailDto,
   DashboardChargeDto,
   DashboardChargesDto,
   DashboardCustomersDto,
   DashboardErrorCode,
   DashboardProfileDto,
   DashboardSummaryDto,
+  DashboardTrendDto,
   ManualPaymentRequest,
+  PaymentAttemptDto,
   PaymentMethodDto,
   PeriodQuery,
+  TrendQuery,
   UpdateDashboardChargeRequest,
   VendorClientDto,
 } from '@platform/contracts';
@@ -26,43 +31,61 @@ import type {
 export interface DashboardGateway {
   profile(contractorId: string, signal?: AbortSignal): Promise<DashboardProfileDto>;
   summary(contractorId: string, query?: PeriodQuery, signal?: AbortSignal): Promise<DashboardSummaryDto>;
+  trend(contractorId: string, query?: TrendQuery, signal?: AbortSignal): Promise<DashboardTrendDto>;
   charges(contractorId: string, query?: ChargesQuery, signal?: AbortSignal): Promise<DashboardChargesDto>;
+  charge(contractorId: string, chargeId: string, signal?: AbortSignal): Promise<DashboardChargeDetailDto>;
+  activity(contractorId: string, query?: ActivityQuery, signal?: AbortSignal): Promise<DashboardActivityDto>;
   customers(contractorId: string, query?: CustomersQuery, signal?: AbortSignal): Promise<DashboardCustomersDto>;
   updateCharge(contractorId: string, chargeId: string, body: UpdateDashboardChargeRequest): Promise<DashboardChargeDto>;
   recordManualPayment(contractorId: string, chargeId: string, body: ManualPaymentRequest): Promise<DashboardChargeDto>;
   cancelCharge(contractorId: string, chargeId: string, body: CancelChargeRequest): Promise<DashboardChargeDto>;
 }
 
+/** Page of GET .../dashboard/activity. The cursor is the previous page's nextCursor. */
+export interface ActivityQuery {
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
 /** Customer creation, profile editing, and the clients API. */
 export interface CustomersDirectoryGateway {
   list(contractorId: string, signal?: AbortSignal): Promise<VendorClientDto[]>;
+  listArchived(contractorId: string, signal?: AbortSignal): Promise<VendorClientDto[]>;
   createCustomer(contractorId: string, input: NewCustomerInput): Promise<VendorClientDto>;
   updateCustomer(contractorId: string, customerId: string, input: NewCustomerInput): Promise<VendorClientDto>;
+  archive(contractorId: string, customerId: string): Promise<VendorClientDto>;
+  unarchive(contractorId: string, customerId: string): Promise<VendorClientDto>;
 }
 
 export interface GroupsGateway {
-  list(contractorId: string): ClientGroup[];
-  create(contractorId: string, input: ClientGroupInput): ClientGroup;
-  update(contractorId: string, groupId: string, input: ClientGroupInput): ClientGroup;
-  remove(contractorId: string, groupId: string): void;
+  list(contractorId: string): Promise<ClientGroup[]>;
+  create(contractorId: string, input: ClientGroupInput): Promise<ClientGroup>;
+  update(contractorId: string, groupId: string, input: ClientGroupInput): Promise<ClientGroup>;
+  remove(contractorId: string, groupId: string): Promise<void>;
 }
 
 export interface SchedulesGateway {
-  list(contractorId: string): ScheduledCharge[];
-  create(contractorId: string, input: ScheduledChargeInput): ScheduledCharge;
-  toggleActive(contractorId: string, scheduleId: string): ScheduledCharge | null;
-  markExecuted(contractorId: string, scheduleId: string): ScheduledCharge | null;
-  remove(contractorId: string, scheduleId: string): void;
+  list(contractorId: string): Promise<ScheduledCharge[]>;
+  create(contractorId: string, input: ScheduledChargeInput): Promise<ScheduledCharge>;
+  pause(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
+  resume(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
+  run(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
+  remove(contractorId: string, scheduleId: string): Promise<void>;
 }
 
 /**
- * Operations owned by the payments module (docs/workflow.md: POST /api/payments,
- * /remind and the pey webhook). Not part of the dashboard contract; the
- * prototype uses a local gateway until that module exposes them.
+ * Operations owned by the payments module: POST /api/payments, /remind, and /attempts.
+ * The dashboard does not store these effects.
  */
 export interface PaymentsGateway {
   createCharge(contractorId: string, input: NewChargeInput): Promise<CreatedChargeResult>;
-  sendReminder(contractorId: string, chargeId: string): Promise<DashboardChargeDto>;
+  sendReminder(contractorId: string, chargeId: string): Promise<ReminderResult>;
+  requestAttempt(contractorId: string, chargeId: string, method: PaymentMethodDto): Promise<CreatedChargeResult>;
+}
+
+export interface ReminderResult {
+  readonly charge: DashboardChargeDto;
+  readonly whatsappUrl: string;
 }
 
 export interface NewChargeInput {
@@ -80,6 +103,7 @@ export interface NewChargeInput {
 export interface CreatedChargeResult {
   readonly charge: DashboardChargeDto;
   readonly method: PaymentMethodDto;
+  readonly attempt?: PaymentAttemptDto;
   readonly paymentLinkUrl?: string;
   readonly codiQrString?: string;
   readonly codiQrImage?: string;

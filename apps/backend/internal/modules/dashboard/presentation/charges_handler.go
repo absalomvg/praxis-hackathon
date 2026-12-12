@@ -60,10 +60,13 @@ func (handler *Handler) Charge(writer http.ResponseWriter, request *http.Request
 func toChargeResponse(charge domain.Charge, today string) ChargeResponse {
 	response := ChargeResponse{
 		ChargeID: charge.ID, Version: int64(charge.Version), CustomerID: charge.CustomerID, CustomerName: charge.CustomerName,
-		Concept: charge.Concept, AmountCents: charge.AmountCents, DueDate: optional(charge.DueDate), Status: charge.Status,
+		Concept: charge.Concept, AmountCents: charge.AmountCents, PaidCents: charge.PaidCents, DueDate: optional(charge.DueDate), Status: charge.Status,
 		Overdue: domain.Overdue(charge, today), CreatedAt: charge.CreatedAt, UpdatedAt: charge.UpdatedAt,
 		PaidAt: optional(charge.PaidAt), CancelledAt: optional(charge.CancelledAt), ReminderCount: charge.ReminderCount,
-		Tags: []string{}, EditableFields: charge.EditableFields,
+		Note: optional(charge.Note), Tags: charge.Tags, EditableFields: charge.EditableFields,
+	}
+	if response.Tags == nil {
+		response.Tags = []string{}
 	}
 	if response.EditableFields == nil {
 		response.EditableFields = []domain.ChargeField{}

@@ -32,6 +32,16 @@ func paymentMigrations() []database.Migration {
 			Name:       "payment_events",
 			Statements: paymentEvents(),
 		},
+		{
+			Version: 4,
+			Name:    "notes_tags_paid_cents",
+			Statements: []string{
+				`ALTER TABLE payments ADD COLUMN note TEXT NOT NULL DEFAULT ''`,
+				`ALTER TABLE payments ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'`,
+				`ALTER TABLE payments ADD COLUMN paid_cents INTEGER NOT NULL DEFAULT 0`,
+				`UPDATE payments SET paid_cents = amount_cents WHERE status = '` + definitions.ChargePaid + `'`,
+			},
+		},
 	}
 }
 

@@ -1,11 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type {
+  ActivityItemDto,
+  DashboardActivityDto,
+  DashboardChargeDetailDto,
   DashboardChargeDto,
   DashboardChargesDto,
   DashboardCustomersDto,
   DashboardProfileDto,
   DashboardSummaryDto,
+  DashboardTrendDto,
+  VendorClientDto,
   ManualPaymentMethod,
+  PaymentIntentDto,
+  UpdateDashboardChargeRequest,
   PaymentMethodDto,
   UpdateOnboardingProfileRequest,
 } from '@platform/contracts';
@@ -21,10 +28,11 @@ import {
 } from '../application/dashboard-gateway';
 import {
   CONCEPT_MAX_LENGTH,
+  MAX_TAGS,
   NOTE_MAX_LENGTH,
+  TAG_MAX_LENGTH,
   chargesQueryFor,
   formatMxnCents,
-  parseTags,
   pesosToCents,
   todayInMexico,
   type ChargeFilter,
@@ -36,8 +44,19 @@ import {
   type ScheduledCharge,
   type ScheduledChargeInput,
 } from '../domain/dashboard';
-import { clientToProfile, clientToRow } from '../infrastructure/http-clients-gateway';
-import { seedDemoGroupsAndSchedules } from '../infrastructure/local-groups-schedules-gateway';
+
+function tagsFromInput(raw: string): string[] {
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const part of raw.split(',')) {
+    const tag = part.trim().toLowerCase();
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    tags.push(tag);
+  }
+  return tags;
+}
+import { clientToProfile } from '../infrastructure/http-clients-gateway';
 import { ActiveChargeView } from './ActiveChargeView';
 import { ChargeActionModal, type ActiveChargeModal } from './ChargeActionModal';
 import { CustomersView } from './CustomersView';
@@ -68,6 +87,8 @@ interface DashboardWorkspaceProps {
   readonly preloadDemo?: boolean;
   readonly onNotFound?: () => void;
   readonly onSignOut?: () => void;
+  readonly onDeleteAccount?: () => Promise<void>;
+  readonly onRetryBank?: () => Promise<void>;
   readonly onUpdateProfile?: (patch: UpdateOnboardingProfileRequest) => Promise<void>;
 }
 
@@ -89,6 +110,8 @@ export function DashboardWorkspace({
   preloadDemo = false,
   onNotFound,
   onSignOut,
+  onDeleteAccount,
+  onRetryBank,
   onUpdateProfile,
 }: DashboardWorkspaceProps) {
   const [screen, setScreen] = useState<DashboardScreen>('charge');
@@ -105,9 +128,18 @@ export function DashboardWorkspace({
 
   const [profile, setProfile] = useState<DashboardProfileDto | null>(null);
   const [summary, setSummary] = useState<DashboardSummaryDto | null>(null);
+  const [trend, setTrend] = useState<DashboardTrendDto | null>(null);
   const [allCharges, setAllCharges] = useState<DashboardChargeDto[]>([]);
   const [charges, setCharges] = useState<DashboardChargesDto | null>(null);
+  const [activity, setActivity] = useState<DashboardActivityDto | null>(null);
+  const [activityLoadingMore, setActivityLoadingMore] = useState(false);
+  const [historyChargeId, setHistoryChargeId] = useState<string | null>(null);
+  const [historyDetail, setHistoryDetail] = useState<DashboardChargeDetailDto | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const historyRequest = useRef(0);
   const [customers, setCustomers] = useState<DashboardCustomersDto | null>(null);
+  const [archivedClients, setArchivedClients] = useState<VendorClientDto[]>([]);
   const [customerDetails, setCustomerDetails] = useState<Record<string, CustomerProfileRecord>>({});
   const [groups, setGroups] = useState<ClientGroup[]>([]);
   const [schedules, setSchedules] = useState<ScheduledCharge[]>([]);
@@ -134,38 +166,36 @@ export function DashboardWorkspace({
 
     async function loadWorkspace() {
       const nextProfile = await gateway.profile(contractorId, signal);
-      const [nextSummary, everyCharge, filtered, nextClients] = await Promise.all([
+      const [nextSummary, nextTrend, everyCharge, filtered, nextClients, nextArchived, nextCustomers, nextActivity, nextGroups, nextSchedules] = await Promise.all([
         gateway.summary(contractorId, {}, signal),
+        gateway.trend(contractorId, {}, signal),
         gateway.charges(contractorId, {}, signal),
         gateway.charges(contractorId, chargesQueryFor(filter, search), signal),
         customersDirectory.list(contractorId, signal),
+        customersDirectory.listArchived(contractorId, signal),
+        gateway.customers(contractorId, {}, signal),
+        gateway.activity(contractorId, { limit: 20 }, signal),
+        groupsGateway.list(contractorId),
+        schedulesGateway.list(contractorId),
       ]);
       if (signal.aborted) return;
 
-      if (preloadDemo) {
-        seedDemoGroupsAndSchedules(
-          contractorId,
-          nextClients.map((c) => c.clientId),
-          nextClients[0]?.name,
-        );
-      }
-
       setProfile(nextProfile);
       setSummary(nextSummary);
+      setTrend(nextTrend);
       setAllCharges(everyCharge.charges);
       setCharges(filtered);
-      setCustomers({
-        customers: nextClients.map(clientToRow),
-        counts: { all: nextClients.length, overdue: 0, pending: 0, upToDate: nextClients.length },
-        nextCursor: null,
-      });
+      setActivity(nextActivity);
+      setCustomers(nextCustomers);
+      setArchivedClients(nextArchived);
       setCustomerDetails(Object.fromEntries(nextClients.map((client) => [client.clientId, clientToProfile(client)])));
-      setGroups(groupsGateway.list(contractorId));
-      setSchedules(schedulesGateway.list(contractorId));
+      setGroups(nextGroups);
+      setSchedules(nextSchedules);
       setLoadError(null);
       setSelectedCustomerId((current) => {
-        if (current && nextClients.some((client) => client.clientId === current)) return current;
-        return nextClients[0]?.clientId ?? '';
+        if (!current) return nextCustomers.customers[0]?.customerId ?? '';
+        if (nextCustomers.customers.some((row) => row.customerId === current)) return current;
+        return '';
       });
     }
 
@@ -184,33 +214,136 @@ export function DashboardWorkspace({
     return () => controller.abort();
   }, [gateway, customersDirectory, groupsGateway, schedulesGateway, contractorId, filter, search, reloadKey, preloadDemo, onNotFound]);
 
-  // Poll /api/payments while a live (non-simulated) charge is open so real Pey webhooks update Screen 02 -> Screen 03.
+  // Poll /api/payments while a live charge is open. SETTLED comes from the ledger.
+  // An expired attempt is only a signal: the screen asks for a new one when the user taps.
   useEffect(() => {
     if (!activeCharge || activeCharge.simulated) return;
+    const chargeId = activeCharge.charge.chargeId;
+    const snapshot = activeCharge.charge;
     const timer = window.setInterval(async () => {
       try {
         const res = await fetch('/api/payments', { headers: { Accept: 'application/json' } });
         if (!res.ok) return;
-        const data = (await res.json()) as { payments?: { id: string; status: string; settledAt?: string }[] };
-        const matched = data.payments?.find((item) => item.id === activeCharge.charge.chargeId);
-        if (matched && matched.status === 'SETTLED') {
-          const settled = demo?.settleCharge?.(contractorId, activeCharge.charge.chargeId, 'codi') ?? {
-            ...activeCharge.charge,
-            status: 'paid' as const,
-            paymentMethod: 'codi' as const,
+        const data = (await res.json()) as { payments?: PaymentIntentDto[] };
+        const matched = data.payments?.find((item) => item.id === chargeId);
+        if (!matched) return;
+        if (matched.status === 'SETTLED') {
+          const settled: DashboardChargeDto = {
+            ...snapshot,
+            status: 'paid',
+            paidCents: snapshot.amountCents,
+            paymentMethod: matched.paymentMethod ?? null,
             paidAt: matched.settledAt ?? new Date().toISOString(),
+            version: matched.version,
           };
           setActiveCharge(null);
           setPaidCharge(settled);
           notify('¡Pago CoDi recibido y confirmado!');
           reload();
+          return;
         }
+        setActiveCharge((current) => {
+          if (!current || current.charge.chargeId !== matched.id) return current;
+          if (
+            current.attempt?.status === matched.attempt?.status &&
+            current.attempt?.expiresAt === matched.attempt?.expiresAt &&
+            current.codiQrString === matched.codiQrString &&
+            current.codiQrImage === matched.codiQrImage &&
+            current.paymentLinkUrl === matched.paymentLinkUrl
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            method: matched.method,
+            attempt: matched.attempt,
+            paymentLinkUrl: matched.paymentLinkUrl,
+            codiQrString: matched.codiQrString,
+            codiQrImage: matched.codiQrImage,
+          };
+        });
       } catch {
         /* Ignore transient polling errors. */
       }
     }, 3500);
     return () => window.clearInterval(timer);
-  }, [activeCharge, contractorId, demo, notify, reload]);
+  }, [activeCharge, notify, reload]);
+
+  const activeChargeRef = useRef(activeCharge);
+  activeChargeRef.current = activeCharge;
+  const activityRef = useRef(activity);
+  activityRef.current = activity;
+
+  useEffect(() => {
+    let stopped = false;
+    let fallback = 0;
+    function showPayment(item: ActivityItemDto) {
+      const current = activeChargeRef.current;
+      if (current && current.charge.chargeId === item.chargeId) {
+        const remainder = Math.max(current.charge.amountCents - current.charge.paidCents, 0);
+        if (remainder > 0 && item.amountCents >= remainder) {
+          setPaidCharge({
+            ...current.charge,
+            status: 'paid',
+            paidCents: current.charge.amountCents,
+            paidAt: item.occurredAt,
+            paymentMethod: item.paymentMethod ?? current.charge.paymentMethod,
+          });
+          setActiveCharge(null);
+          notify('¡Pago recibido y confirmado!');
+          return;
+        }
+        notify('Abono recibido.');
+        return;
+      }
+      notify('¡Pago recibido!');
+    }
+    function startFallback() {
+      if (fallback || stopped) return;
+      let known = activityRef.current?.items[0]?.id ?? '';
+      fallback = window.setInterval(() => {
+        void gateway.activity(contractorId, { limit: 20 }).then((page) => {
+          if (stopped) return;
+          const newest = page.items[0]?.id ?? '';
+          const arrived = page.items.find((item) => item.type === 'payment_received' && item.id !== known);
+          known = newest || known;
+          if (!arrived) return;
+          showPayment(arrived);
+          reload();
+        }).catch(() => {
+          /* The list reload on the next successful poll still catches up. */
+        });
+      }, 15000);
+    }
+    if (typeof EventSource === 'undefined') {
+      startFallback();
+      return () => {
+        stopped = true;
+        window.clearInterval(fallback);
+      };
+    }
+    const source = new EventSource(`/api/contractors/${encodeURIComponent(contractorId)}/dashboard/events`);
+    function onActivity(message: Event) {
+      let item: ActivityItemDto;
+      try {
+        item = JSON.parse(String((message as MessageEvent).data)) as ActivityItemDto;
+      } catch {
+        return;
+      }
+      if (item.type !== 'payment_received') return;
+      showPayment(item);
+      reload();
+    }
+    source.addEventListener('dashboard.activity', onActivity);
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) startFallback();
+    };
+    return () => {
+      stopped = true;
+      source.close();
+      window.clearInterval(fallback);
+    };
+  }, [contractorId, gateway, notify, reload]);
 
   function openActionModal(kind: ChargeActionKind, charge: DashboardChargeDto) {
     setModalErrors({});
@@ -245,30 +378,58 @@ export function DashboardWorkspace({
     }
   }
 
-  function handleSendReminder(charge: DashboardChargeDto, channel: 'WhatsApp' | 'Correo') {
-    if (channel === 'WhatsApp') {
-      const phone = customerDetails[charge.customerId]?.phone;
-      const message = `Hola ${charge.customerName}, te recordamos tu cobro pendiente de ${formatMxnCents(charge.amountCents)} (${charge.concept}).`;
-      const href = phone
-        ? `https://wa.me/52${phone}?text=${encodeURIComponent(message)}`
-        : `https://wa.me/?text=${encodeURIComponent(message)}`;
-      window.open(href, '_blank', 'noopener,noreferrer');
+  async function handleSendReminder(charge: DashboardChargeDto) {
+    const popup = window.open('about:blank', '_blank');
+    setBusy(true);
+    setModalErrors({});
+    try {
+      const reminder = await payments.sendReminder(contractorId, charge.chargeId);
+      if (popup) {
+        popup.opener = null;
+        popup.location.href = reminder.whatsappUrl;
+      }
+      setModal(null);
+      notify('Se abrió el borrador de WhatsApp.');
+      reload();
+    } catch (error) {
+      popup?.close();
+      handleModalError(error);
+    } finally {
+      setBusy(false);
     }
-    void runModalMutation(payments.sendReminder(contractorId, charge.chargeId), `Recordatorio enviado por ${channel}.`);
+  }
+
+  async function handleRequestAttempt() {
+    if (!activeCharge) return;
+    try {
+      const next = await payments.requestAttempt(contractorId, activeCharge.charge.chargeId, activeCharge.method);
+      setActiveCharge(next);
+      notify('Nuevo código listo.');
+      reload();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible generar un código nuevo.');
+    }
   }
 
   function handleManualPayment(event: FormEvent<HTMLFormElement>, charge: DashboardChargeDto) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const method = String(data.get('method') ?? 'cash') as ManualPaymentMethod;
-    const note = String(data.get('note') ?? '').trim();
+    const amountCents = pesosToCents(String(data.get('amount') ?? ''));
+    const remainder = Math.max(charge.amountCents - charge.paidCents, 0);
+    if (amountCents === null || amountCents < 1 || amountCents > remainder) {
+      setModalErrors({ amountCents: 'Ingresa un abono entre $0.01 y el saldo pendiente.' });
+      return;
+    }
+    const note = String(data.get('note') ?? '').trim().slice(0, NOTE_MAX_LENGTH);
     void runModalMutation(
       gateway.recordManualPayment(contractorId, charge.chargeId, {
         version: charge.version,
         method,
+        amountCents,
         ...(note ? { note } : {}),
       }),
-      'Pago registrado correctamente.',
+      amountCents < remainder ? 'Abono registrado.' : 'Pago registrado correctamente.',
     );
   }
 
@@ -287,29 +448,102 @@ export function DashboardWorkspace({
   function handleEditCharge(event: FormEvent<HTMLFormElement>, charge: DashboardChargeDto) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
-    const body: { version: number; concept?: string; amountCents?: number; dueDate?: string; note?: string | null; tags?: string[] } = {
-      version: charge.version,
-      note: String(data.get('note') ?? '').trim().slice(0, NOTE_MAX_LENGTH) || null,
-      tags: parseTags(String(data.get('tags') ?? '')),
-    };
+    const body: UpdateDashboardChargeRequest = { version: charge.version };
     if (charge.editableFields.includes('concept')) body.concept = String(data.get('concept') ?? '').trim().slice(0, CONCEPT_MAX_LENGTH);
     if (charge.editableFields.includes('dueDate')) body.dueDate = String(data.get('dueDate') ?? '');
     if (charge.editableFields.includes('amountCents')) {
       const amountCents = pesosToCents(String(data.get('amount') ?? ''));
-      if (amountCents === null) {
+      if (amountCents === null || amountCents < charge.paidCents) {
         setModalErrors({ amountCents: 'Ingresa un monto válido.' });
         return;
       }
       body.amountCents = amountCents;
     }
+    if (charge.editableFields.includes('note')) {
+      body.note = String(data.get('note') ?? '').trim().slice(0, NOTE_MAX_LENGTH);
+    }
+    if (charge.editableFields.includes('tags')) {
+      const tags = tagsFromInput(String(data.get('tags') ?? ''));
+      if (tags.length > MAX_TAGS || tags.some((tag) => tag.length > TAG_MAX_LENGTH)) {
+        setModalErrors({ tags: `Hasta ${MAX_TAGS} etiquetas de ${TAG_MAX_LENGTH} caracteres.` });
+        return;
+      }
+      body.tags = tags;
+    }
+    if (
+      body.concept === undefined &&
+      body.dueDate === undefined &&
+      body.amountCents === undefined &&
+      body.note === undefined &&
+      body.tags === undefined
+    ) {
+      setModalErrors({ form: 'Este cobro ya no se puede modificar.' });
+      return;
+    }
     void runModalMutation(gateway.updateCharge(contractorId, charge.chargeId, body), 'Cambios guardados.');
   }
 
   async function handleCreateCharge(input: NewChargeInput) {
+    if (!input.customerId || input.customerId === 'walkin') {
+      throw new Error('Elige un cliente guardado para generar el cobro.');
+    }
     const result = await payments.createCharge(contractorId, input);
     setHighlightedChargeId(result.charge.chargeId);
     reload();
     return result;
+  }
+
+  async function handleOpenHistory(chargeId: string, toggle = false) {
+    if (toggle && historyChargeId === chargeId && !historyLoading) {
+      historyRequest.current += 1;
+      setHistoryChargeId(null);
+      setHistoryDetail(null);
+      setHistoryError(null);
+      return;
+    }
+    const ticket = historyRequest.current + 1;
+    historyRequest.current = ticket;
+    setHistoryChargeId(chargeId);
+    setHistoryDetail(null);
+    setHistoryError(null);
+    setHistoryLoading(true);
+    try {
+      const detail = await gateway.charge(contractorId, chargeId);
+      if (historyRequest.current !== ticket) return;
+      setHistoryDetail(detail);
+    } catch (error) {
+      if (historyRequest.current !== ticket) return;
+      setHistoryError(error instanceof Error ? error.message : 'No fue posible cargar el historial.');
+    } finally {
+      if (historyRequest.current === ticket) setHistoryLoading(false);
+    }
+  }
+
+  async function handleLoadMoreActivity() {
+    if (!activity?.nextCursor || activityLoadingMore) return;
+    setActivityLoadingMore(true);
+    try {
+      const page = await gateway.activity(contractorId, { cursor: activity.nextCursor });
+      setActivity((current) =>
+        current ? { items: [...current.items, ...page.items], nextCursor: page.nextCursor } : page,
+      );
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible cargar más movimientos.');
+    } finally {
+      setActivityLoadingMore(false);
+    }
+  }
+
+  async function handleArchiveCustomer(customerId: string) {
+    await customersDirectory.archive(contractorId, customerId);
+    notify('Cliente archivado.');
+    reload();
+  }
+
+  async function handleUnarchiveCustomer(customerId: string) {
+    await customersDirectory.unarchive(contractorId, customerId);
+    notify('Cliente restaurado.');
+    reload();
   }
 
   async function handleChargeGroup(group: ClientGroup, method: PaymentMethodDto) {
@@ -317,19 +551,14 @@ export function DashboardWorkspace({
       .map((id) => customerDetails[id])
       .filter((item): item is CustomerProfileRecord => Boolean(item));
 
-    const targets =
-      members.length > 0
-        ? members
-        : Object.values(customerDetails).slice(0, Math.max(1, group.memberIds.length));
-
-    if (targets.length === 0) {
-      notify('Agrega al menos un cliente al grupo para generar cobros.');
+    if (members.length === 0) {
+      notify('Este grupo no tiene clientes activos.');
       return;
     }
 
     let createdCount = 0;
     let lastId: string | null = null;
-    for (const member of targets) {
+    for (const member of members) {
       const res = await payments.createCharge(contractorId, {
         customerId: member.customerId,
         clientName: member.name,
@@ -351,41 +580,14 @@ export function DashboardWorkspace({
   }
 
   async function handleRunScheduleNow(schedule: ScheduledCharge) {
-    const method: PaymentMethodDto = schedule.channel === 'CODI_PUSH' ? 'CODI_PUSH' : 'PAYMENT_LINK';
-    if (schedule.targetType === 'group') {
-      const group = groups.find((g) => g.groupId === schedule.targetId);
-      if (group) {
-        await handleChargeGroup(
-          { ...group, defaultConcept: schedule.concept, unitAmountCents: schedule.unitAmountCents },
-          method,
-        );
-      } else {
-        await handleCreateCharge({
-          customerId: 'walkin',
-          clientName: schedule.targetName,
-          concept: schedule.concept,
-          amountCents: schedule.totalAmountCents,
-          dueDate: todayInMexico(),
-          method,
-        });
-      }
-    } else {
-      const detail = customerDetails[schedule.targetId];
-      await handleCreateCharge({
-        customerId: detail?.customerId ?? 'walkin',
-        clientName: detail?.name ?? schedule.targetName,
-        clientPhone: detail?.phone,
-        clientEmail: detail?.email,
-        concept: schedule.concept,
-        amountCents: schedule.unitAmountCents,
-        dueDate: todayInMexico(),
-        method,
-      });
+    try {
+      const updated = await schedulesGateway.run(contractorId, schedule.scheduleId);
+      setSchedules((current) => current.map((item) => (item.scheduleId === updated.scheduleId ? updated : item)));
+      notify(`Cobro programado "${schedule.title}" enviado correctamente.`);
+      reload();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible generar los cobros.');
     }
-    schedulesGateway.markExecuted(contractorId, schedule.scheduleId);
-    setSchedules(schedulesGateway.list(contractorId));
-    notify(`Cobro programado "${schedule.title}" enviado correctamente.`);
-    reload();
   }
 
   async function handleCreateCustomer(input: NewCustomerInput) {
@@ -404,52 +606,63 @@ export function DashboardWorkspace({
     return updated;
   }
 
-  function handleCreateGroup(input: ClientGroupInput) {
-    const created = groupsGateway.create(contractorId, input);
-    setGroups(groupsGateway.list(contractorId));
+  async function handleCreateGroup(input: ClientGroupInput) {
+    const created = await groupsGateway.create(contractorId, input);
+    setGroups(await groupsGateway.list(contractorId));
     notify(`Grupo creado: ${created.name}.`);
   }
 
-  function handleUpdateGroup(groupId: string, input: ClientGroupInput) {
-    const updated = groupsGateway.update(contractorId, groupId, input);
-    setGroups(groupsGateway.list(contractorId));
+  async function handleUpdateGroup(groupId: string, input: ClientGroupInput) {
+    const updated = await groupsGateway.update(contractorId, groupId, input);
+    setGroups(await groupsGateway.list(contractorId));
     notify(`Grupo actualizado: ${updated.name}.`);
   }
 
-  function handleDeleteGroup(groupId: string) {
-    groupsGateway.remove(contractorId, groupId);
-    setGroups(groupsGateway.list(contractorId));
-    notify('Grupo eliminado.');
-  }
-
-  function handleCreateSchedule(input: ScheduledChargeInput) {
-    const created = schedulesGateway.create(contractorId, input);
-    setSchedules(schedulesGateway.list(contractorId));
-    notify(`Cobro programado: ${created.title}.`);
-  }
-
-  function handleToggleSchedule(scheduleId: string) {
-    const updated = schedulesGateway.toggleActive(contractorId, scheduleId);
-    setSchedules(schedulesGateway.list(contractorId));
-    if (updated) {
-      notify(updated.active ? 'Programación activada.' : 'Programación pausada.');
+  async function handleDeleteGroup(groupId: string) {
+    try {
+      await groupsGateway.remove(contractorId, groupId);
+      setGroups(await groupsGateway.list(contractorId));
+      setSchedules(await schedulesGateway.list(contractorId));
+      notify('Grupo eliminado.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible eliminar el grupo.');
     }
   }
 
-  function handleDeleteSchedule(scheduleId: string) {
-    schedulesGateway.remove(contractorId, scheduleId);
-    setSchedules(schedulesGateway.list(contractorId));
-    notify('Programación eliminada.');
+  async function handleCreateSchedule(input: ScheduledChargeInput) {
+    const created = await schedulesGateway.create(contractorId, input);
+    setSchedules(await schedulesGateway.list(contractorId));
+    notify(`Cobro programado: ${created.title}.`);
+  }
+
+  async function handleToggleSchedule(scheduleId: string) {
+    const current = schedules.find((item) => item.scheduleId === scheduleId);
+    if (!current) return;
+    try {
+      const updated = current.active
+        ? await schedulesGateway.pause(contractorId, scheduleId)
+        : await schedulesGateway.resume(contractorId, scheduleId);
+      setSchedules(await schedulesGateway.list(contractorId));
+      notify(updated.active ? 'Programación activada.' : 'Programación pausada.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible actualizar la programación.');
+    }
+  }
+
+  async function handleDeleteSchedule(scheduleId: string) {
+    try {
+      await schedulesGateway.remove(contractorId, scheduleId);
+      setSchedules(await schedulesGateway.list(contractorId));
+      notify('Programación eliminada.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible eliminar el cobro programado.');
+    }
   }
 
   function handleSimulateActivePaid() {
-    if (!activeCharge) return;
-    const settled = demo?.settleCharge?.(contractorId, activeCharge.charge.chargeId, 'codi') ?? {
-      ...activeCharge.charge,
-      status: 'paid' as const,
-      paymentMethod: 'codi' as const,
-      paidAt: new Date().toISOString(),
-    };
+    if (!activeCharge || !demo?.settleCharge) return;
+    const settled = demo.settleCharge(contractorId, activeCharge.charge.chargeId, 'codi');
+    if (!settled) return;
     setActiveCharge(null);
     setPaidCharge(settled);
     notify('¡Pago CoDi recibido al instante!');
@@ -611,6 +824,7 @@ export function DashboardWorkspace({
             onBack={() => setActiveCharge(null)}
             onSimulatePaid={demo ? handleSimulateActivePaid : undefined}
             onCancelCharge={() => void handleCancelActiveCharge()}
+            onRequestAttempt={() => handleRequestAttempt()}
             onNotify={notify}
           />
         )}
@@ -619,6 +833,7 @@ export function DashboardWorkspace({
           <QuickChargeHome
             profile={profile}
             summary={summary}
+            trend={trend}
             recentCharges={allCharges}
             customers={customers.customers}
             customerDetails={customerDetails}
@@ -661,6 +876,15 @@ export function DashboardWorkspace({
             onOpenAction={openActionModal}
             onCreatePayment={() => navigateTo('charge')}
             highlightedChargeId={highlightedChargeId}
+            activityItems={activity?.items ?? []}
+            activityNextCursor={activity?.nextCursor ?? null}
+            activityLoadingMore={activityLoadingMore}
+            onLoadMoreActivity={() => void handleLoadMoreActivity()}
+            historyChargeId={historyChargeId}
+            historyDetail={historyDetail}
+            historyError={historyError}
+            historyLoading={historyLoading}
+            onOpenHistory={(chargeId, toggle) => void handleOpenHistory(chargeId, toggle)}
           />
         )}
 
@@ -693,11 +917,14 @@ export function DashboardWorkspace({
               <CustomersView
                 key={openQuickClientForm ? 'quick-open' : 'default'}
                 customersData={customers}
+                archivedClients={archivedClients}
                 summary={summary}
                 customerDetails={customerDetails}
                 initialOpenForm={openQuickClientForm}
                 onCreateCustomer={handleCreateCustomer}
                 onUpdateCustomer={handleUpdateCustomer}
+                onArchiveCustomer={handleArchiveCustomer}
+                onUnarchiveCustomer={handleUnarchiveCustomer}
                 onChargeCustomer={(customerId) => {
                   setSelectedCustomerId(customerId);
                   setOpenQuickClientForm(false);
@@ -791,6 +1018,16 @@ export function DashboardWorkspace({
               reload();
             }}
             onSignOut={onSignOut}
+            onDeleteAccount={onDeleteAccount}
+            onRetryBank={
+              onRetryBank
+                ? async () => {
+                    await onRetryBank();
+                    notify('Se reintentó el registro de la CLABE.');
+                    reload();
+                  }
+                : undefined
+            }
           />
         )}
       </div>
