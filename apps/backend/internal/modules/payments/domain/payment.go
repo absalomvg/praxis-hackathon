@@ -95,3 +95,21 @@ type Result struct {
 	QR      string
 	Image   string
 }
+
+// WebhookPolicy decide cómo se aceptan las notificaciones de Pey.
+// Con Secret se exige firma y timestamp vigente. Sin Secret, Required indica que Pey
+// está activo y por lo tanto ninguna notificación sin firma se acepta.
+type WebhookPolicy struct {
+	Secret   string
+	Required bool
+}
+
+// Accepting indica si, sin secreto, todavía se aceptan notificaciones (solo desarrollo local).
+func (policy WebhookPolicy) Accepting() bool {
+	return policy.Secret != "" || !policy.Required
+}
+
+// Signed indica si las notificaciones deben traer firma válida.
+func (policy WebhookPolicy) Signed() bool {
+	return policy.Secret != ""
+}

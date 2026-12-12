@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/mail"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -304,6 +305,24 @@ func LinksReady(links Links) bool {
 func OwnedBy(payment Payment, vendorID string) bool {
 	return vendorID != "" && payment.VendorID == vendorID
 }
+
+// WebhookFresh indica si webhook-timestamp (segundos Unix) está dentro de la tolerancia.
+func WebhookFresh(timestamp string, now time.Time) bool {
+	seconds, err := strconv.ParseInt(strings.TrimSpace(timestamp), 10, 64)
+	if err != nil {
+		return false
+	}
+	diff := now.Unix() - seconds
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= definitions.WebhookToleranceSeconds
+}
+
+func WebhookReadMessage() string        { return definitions.MessageWebhookRead }
+func WebhookSignatureMessage() string   { return definitions.MessageWebhookSignature }
+func WebhookStaleMessage() string       { return definitions.MessageWebhookStale }
+func WebhookUnavailableMessage() string { return definitions.MessageWebhookUnavailable }
 
 func VendorMissingMessage() string  { return definitions.MessageVendorMissing }
 func PaymentMissingMessage() string { return definitions.MessagePaymentMissing }

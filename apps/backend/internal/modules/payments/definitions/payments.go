@@ -14,27 +14,31 @@ const (
 )
 
 const (
-	MessageRequired       = "Este campo es obligatorio."
-	MessageConcept        = "Usa entre 1 y 40 caracteres."
-	MessageAmount         = "Ingresa un monto mayor a $0.00."
-	MessagePushAmount     = "Ingresa un monto de hasta $1,000,000.00."
-	MessageMethod         = "Elige un método de cobro."
-	MessagePhone          = "Ingresa un teléfono de 7 a 15 dígitos."
-	MessagePushPhone      = "El cliente no tiene un teléfono de 10 dígitos."
-	MessageEmail          = "Ingresa un email válido."
-	MessageDueDate        = "Elige una fecha válida."
-	MessageClientMissing  = "Este cliente no está registrado."
-	MessageAccount        = "La cuenta todavía no puede recibir CoDi."
-	MessageVendorMissing  = "No se encontró el vendedor."
-	MessagePaymentMissing = "No se encontró el cobro."
-	MessageLinks          = "Los enlaces de pago no están disponibles por ahora. Usa un cobro CoDi."
-	MessageSave           = "No fue posible crear el cobro."
-	MessagePey            = "No fue posible crear el cobro en Pey."
-	MessageReview         = "Revisa los campos del formulario."
-	MessageJSON           = "El JSON es inválido o contiene campos desconocidos."
-	MessageOneObject      = "Envía un único objeto JSON."
-	MessageContentType    = "Usa Content-Type application/json."
-	MessageTooLarge       = "El cuerpo de la solicitud es demasiado grande."
+	MessageRequired           = "Este campo es obligatorio."
+	MessageConcept            = "Usa entre 1 y 40 caracteres."
+	MessageAmount             = "Ingresa un monto mayor a $0.00."
+	MessagePushAmount         = "Ingresa un monto de hasta $1,000,000.00."
+	MessageMethod             = "Elige un método de cobro."
+	MessagePhone              = "Ingresa un teléfono de 7 a 15 dígitos."
+	MessagePushPhone          = "El cliente no tiene un teléfono de 10 dígitos."
+	MessageEmail              = "Ingresa un email válido."
+	MessageDueDate            = "Elige una fecha válida."
+	MessageClientMissing      = "Este cliente no está registrado."
+	MessageAccount            = "La cuenta todavía no puede recibir CoDi."
+	MessageVendorMissing      = "No se encontró el vendedor."
+	MessagePaymentMissing     = "No se encontró el cobro."
+	MessageWebhookRead        = "No fue posible leer la notificación."
+	MessageWebhookSignature   = "Firma de webhook inválida."
+	MessageWebhookStale       = "La notificación está fuera de la ventana de tiempo permitida."
+	MessageWebhookUnavailable = "Las notificaciones de Pey no están configuradas."
+	MessageLinks              = "Los enlaces de pago no están disponibles por ahora. Usa un cobro CoDi."
+	MessageSave               = "No fue posible crear el cobro."
+	MessagePey                = "No fue posible crear el cobro en Pey."
+	MessageReview             = "Revisa los campos del formulario."
+	MessageJSON               = "El JSON es inválido o contiene campos desconocidos."
+	MessageOneObject          = "Envía un único objeto JSON."
+	MessageContentType        = "Usa Content-Type application/json."
+	MessageTooLarge           = "El cuerpo de la solicitud es demasiado grande."
 )
 
 const (
@@ -75,3 +79,7 @@ const (
 )
 
 const DueDateLayout = "2006-01-02"
+
+// WebhookToleranceSeconds es la diferencia máxima entre webhook-timestamp y el reloj
+// del servidor; fuera de ella la notificación se rechaza (protege contra reenvíos).
+const WebhookToleranceSeconds = 5 * 60

@@ -57,6 +57,9 @@ func main() {
 			// Warn instead of exiting: CoDi keeps working and PAYMENT_LINK answers 422 until fixed.
 			log.Printf("WARNING: PAYMENT_SUCCESS_URL and PAYMENT_BACK_URL must be HTTPS to create payment links")
 		}
+		if os.Getenv("PEY_WEBHOOK_SECRET") == "" {
+			log.Printf("WARNING: PEY_WEBHOOK_SECRET is empty; Pey webhooks are rejected and payments will not settle")
+		}
 	}
 	policy, warnings := accounts.PolicyFromEnv(os.Getenv)
 	log.Printf(
@@ -150,6 +153,7 @@ func main() {
 		Collector:      collector,
 		Links:          links,
 		WebhookSecret:  os.Getenv("PEY_WEBHOOK_SECRET"),
+		PeyEnabled:     os.Getenv("PEY_API_KEY") != "",
 		Banks:          banks,
 		Hasher:         accounts.NewPBKDF2Hasher(0),
 		Mailer:         mailer,

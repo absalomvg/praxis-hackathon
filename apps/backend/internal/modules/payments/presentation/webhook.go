@@ -51,12 +51,22 @@ type peyWebhookEnvelope struct {
 
 // PeyWebhook recibe notificaciones firmadas (Standard Webhooks) de api.pey.mx
 // y concilia cobros CoDi QR, CoDi Push y Payment Links de forma idempotente.
-func PeyWebhook(ledger domain.PaymentLedger, secret string) http.HandlerFunc {
+//
+// Con secreto exige firma válida y webhook-timestamp dentro de la tolerancia. Si Pey está
+// activo sin secreto responde 503 a todo: nadie puede marcar cobros como pagados sin firma.
+func PeyWebhook(ledger domain.PaymentLedger, policy domain.WebhookPolicy, now func() time.Time) http.HandlerFunc {
+	if now == nil {
+		now = time.Now
+	}
 	return func(writer http.ResponseWriter, request *http.Request) {
+		if !policy.Accepting() {
+			writeJSON(writer, http.StatusServiceUnavailable, map[string]string{"message": domain.WebhookUnavailableMessage()})
+			return
+		}
 		request.Body = http.MaxBytesReader(writer, request.Body, 1<<20)
 		rawBody, err := io.ReadAll(request.Body)
 		if err != nil {
-			writeJSON(writer, http.StatusBadRequest, map[string]string{"message": "No fue posible leer la notificación."})
+			writeJSON(writer, http.StatusBadRequest, map[string]string{"message": domain.WebhookReadMessage()})
 			return
 		}
 
@@ -64,9 +74,13 @@ func PeyWebhook(ledger domain.PaymentLedger, secret string) http.HandlerFunc {
 		timestamp := strings.TrimSpace(request.Header.Get("webhook-timestamp"))
 		signature := strings.TrimSpace(request.Header.Get("webhook-signature"))
 
-		if secret != "" {
-			if !verifyStandardWebhook(secret, webhookID, timestamp, rawBody, signature) {
-				writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": "Firma de webhook inválida."})
+		if policy.Signed() {
+			if !verifyStandardWebhook(policy.Secret, webhookID, timestamp, rawBody, signature) {
+				writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": domain.WebhookSignatureMessage()})
+				return
+			}
+			if !domain.WebhookFresh(timestamp, now()) {
+				writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": domain.WebhookStaleMessage()})
 				return
 			}
 		}
@@ -100,7 +114,7 @@ func PeyWebhook(ledger domain.PaymentLedger, secret string) http.HandlerFunc {
 			return
 		}
 
-		settled, matched, err := ledger.SettleByReference(peyRef, internalRef, time.Now().UTC().Format(time.RFC3339Nano))
+		settled, matched, err := ledger.SettleByReference(peyRef, internalRef, now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
 			return

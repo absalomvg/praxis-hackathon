@@ -61,6 +61,8 @@ Todas las llamadas hacia `https://api.pey.mx` se realizan exclusivamente desde e
 
 - Todas las notificaciones de pago recibidas desde `pey` se verifican con el secreto `PEY_WEBHOOK_SECRET` siguiendo la especificación `standardwebhooks`.
 - El encabezado `webhook-id` actúa como llave de idempotencia obligatoria para evitar procesar dos veces la misma notificación.
+- `webhook-timestamp` debe estar a ±5 min del reloj del servidor; fuera de esa ventana se responde `401` (protege contra reenvíos).
+- Con `PEY_API_KEY` configurada y sin `PEY_WEBHOOK_SECRET`, `/api/webhooks/pey` responde `503` a todo y el arranque registra un aviso: sin firma nadie puede marcar cobros como pagados. Solo sin `PEY_API_KEY` (desarrollo local) se aceptan notificaciones sin firma.
 - En pagos CoDi (`codi.qr.payment_received`), la cuenta `clabe` incluida en el payload corresponde a la cuenta receptora del profesional; la conciliación con el cliente se realiza mediante el `codiQrId`, `clientReferenceId` o `numRef` asociado al cobro.
 
 ---
