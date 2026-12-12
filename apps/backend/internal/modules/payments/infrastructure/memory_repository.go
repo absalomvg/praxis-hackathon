@@ -50,6 +50,18 @@ func (repository *MemoryRepository) ListByVendor(vendorID string) ([]domain.Paym
 	return result, nil
 }
 
+// Find devuelve un cobro guardado por su id.
+func (repository *MemoryRepository) Find(paymentID string) (domain.Payment, bool, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	for _, payment := range repository.payments {
+		if payment.ID == paymentID {
+			return payment, true, nil
+		}
+	}
+	return domain.Payment{}, false, nil
+}
+
 // SettleByReference marca como SETTLED el cobro que coincida por peyID o paymentID.
 func (repository *MemoryRepository) SettleByReference(peyID, paymentID, settledAt string) (domain.Payment, bool, error) {
 	repository.mutex.Lock()

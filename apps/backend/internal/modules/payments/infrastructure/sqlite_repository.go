@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -138,6 +139,27 @@ func (repository *SQLiteRepository) ListByVendor(vendorID string) ([]domain.Paym
 		result = append(result, p)
 	}
 	return result, rows.Err()
+}
+
+// Find devuelve un cobro guardado por su id.
+func (repository *SQLiteRepository) Find(paymentID string) (domain.Payment, bool, error) {
+	var p domain.Payment
+	err := repository.db.QueryRow(`SELECT
+		id, vendor_id, bank_account_id, client_id, client_name, client_phone, client_email,
+		concept, amount_cents, COALESCE(due_date, ''), method, status, pey_id, payment_link_url,
+		codi_qr_string, codi_qr_image, reminder_count, created_at, COALESCE(settled_at, '')
+		FROM payments WHERE id = ?`, paymentID).Scan(
+		&p.ID, &p.VendorID, &p.BankAccountID, &p.ClientID, &p.ClientName, &p.ClientPhone, &p.ClientEmail,
+		&p.Concept, &p.AmountCents, &p.DueDate, &p.Method, &p.Status, &p.PeyID, &p.PaymentLinkURL,
+		&p.CodiQRString, &p.CodiQRImage, &p.ReminderCount, &p.CreatedAt, &p.SettledAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Payment{}, false, nil
+	}
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	return p, true, nil
 }
 
 // SettleByReference marca como SETTLED el cobro que coincida con peyID o paymentID.

@@ -83,6 +83,7 @@ type Payment struct {
 // PaymentLedger permite listar cobros del vendedor y conciliar pagos recibidos por webhook.
 type PaymentLedger interface {
 	ListByVendor(vendorID string) ([]Payment, error)
+	Find(paymentID string) (Payment, bool, error)
 	SettleByReference(peyID, paymentID, settledAt string) (Payment, bool, error)
 	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
 }

@@ -186,9 +186,9 @@ func TestPeyErrorLeavesTheStoreEmpty(t *testing.T) {
 func TestLinkWithoutHTTPSDoesNotCallPey(t *testing.T) {
 	repository := &fakeRepository{}
 	collector := &fakeCollector{response: []byte(`{"id":"pey-link","url":"https://pay.example/abc"}`)}
-	_, _, err := NewCreatePayment(repository, vendors(), directory(), collector, domain.Links{}).Create(context.Background(), request(definitions.MethodPaymentLink))
-	if err == nil || errors.Is(err, domain.ErrCollector) || collector.calls != 0 || len(repository.saved) != 0 {
-		t.Fatalf("err=%v calls=%d saved=%d", err, collector.calls, len(repository.saved))
+	_, fieldErrors, err := NewCreatePayment(repository, vendors(), directory(), collector, domain.Links{}).Create(context.Background(), request(definitions.MethodPaymentLink))
+	if err != nil || fieldErrors[definitions.FieldMethod] != definitions.MessageLinks || collector.calls != 0 || len(repository.saved) != 0 {
+		t.Fatalf("err=%v fields=%v calls=%d saved=%d", err, fieldErrors, collector.calls, len(repository.saved))
 	}
 }
 

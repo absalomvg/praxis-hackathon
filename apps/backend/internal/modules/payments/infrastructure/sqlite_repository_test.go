@@ -52,6 +52,12 @@ func TestVendorPortReadsOnboardingRowsAndPaymentReopens(t *testing.T) {
 	if _, err := repository.Save(payment); err != nil {
 		t.Fatal(err)
 	}
+	if found, ok, err := repository.Find("pay-1"); err != nil || !ok || found.VendorID != "vendor-1" || found.PaymentLinkURL != payment.PaymentLinkURL {
+		t.Fatalf("find: ok=%v err=%v %+v", ok, err, found)
+	}
+	if _, ok, err := repository.Find("missing"); err != nil || ok {
+		t.Fatalf("find missing: ok=%v err=%v", ok, err)
+	}
 	if err := paymentsDB.Close(); err != nil {
 		t.Fatal(err)
 	}

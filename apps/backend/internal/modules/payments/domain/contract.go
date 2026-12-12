@@ -293,19 +293,31 @@ func Present(payment Payment) View {
 	return view
 }
 
-func VendorMissingMessage() string { return definitions.MessageVendorMissing }
-func ClientMissingMessage() string { return definitions.MessageClientMissing }
-func AccountMessage() string       { return definitions.MessageAccount }
-func SaveMessage() string          { return definitions.MessageSave }
-func PeyMessage() string           { return definitions.MessagePey }
-func ReviewMessage() string        { return definitions.MessageReview }
-func JSONMessage() string          { return definitions.MessageJSON }
-func OneObjectMessage() string     { return definitions.MessageOneObject }
-func ContentTypeMessage() string   { return definitions.MessageContentType }
-func TooLargeMessage() string      { return definitions.MessageTooLarge }
-func ClientField() string          { return definitions.FieldClientName }
-func ClientIDField() string        { return definitions.FieldClientID }
-func MethodField() string          { return definitions.FieldMethod }
+// LinksReady indica si las páginas de retorno permiten crear enlaces de pago en Pey.
+func LinksReady(links Links) bool {
+	return httpsURL(links.Success) && httpsURL(links.Back)
+}
+
+// OwnedBy indica si el cobro pertenece a ese vendedor.
+func OwnedBy(payment Payment, vendorID string) bool {
+	return vendorID != "" && payment.VendorID == vendorID
+}
+
+func VendorMissingMessage() string  { return definitions.MessageVendorMissing }
+func PaymentMissingMessage() string { return definitions.MessagePaymentMissing }
+func LinksMessage() string          { return definitions.MessageLinks }
+func ClientMissingMessage() string  { return definitions.MessageClientMissing }
+func AccountMessage() string        { return definitions.MessageAccount }
+func SaveMessage() string           { return definitions.MessageSave }
+func PeyMessage() string            { return definitions.MessagePey }
+func ReviewMessage() string         { return definitions.MessageReview }
+func JSONMessage() string           { return definitions.MessageJSON }
+func OneObjectMessage() string      { return definitions.MessageOneObject }
+func ContentTypeMessage() string    { return definitions.MessageContentType }
+func TooLargeMessage() string       { return definitions.MessageTooLarge }
+func ClientField() string           { return definitions.FieldClientName }
+func ClientIDField() string         { return definitions.FieldClientID }
+func MethodField() string           { return definitions.FieldMethod }
 
 func samePhone(stored, requested string) bool {
 	if strings.TrimSpace(requested) == "" {

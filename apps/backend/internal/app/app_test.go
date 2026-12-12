@@ -1146,4 +1146,31 @@ func TestPaymentRefreshesPendingCodiStatusFromPey(t *testing.T) {
 	if !found || stored.CodiStatus != onbdefs.CodiActive {
 		t.Fatalf("expected persisted codiStatus=ACTIVE, got found=%v status=%q", found, stored.CodiStatus)
 	}
+
+	var payment struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(payRec.Body.Bytes(), &payment); err != nil || payment.ID == "" {
+		t.Fatalf("payment id: %v %s", err, payRec.Body.String())
+	}
+	paymentPath := "/api/payments/" + payment.ID
+	read := doJSON(handler, http.MethodGet, paymentPath, nil, cookie)
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"id":"`+payment.ID+`"`) {
+		t.Fatalf("find own payment: %d %s", read.Code, read.Body.String())
+	}
+	if missing := doJSON(handler, http.MethodGet, "/api/payments/missing", nil, cookie); missing.Code != http.StatusNotFound {
+		t.Fatalf("find missing payment: %d %s", missing.Code, missing.Body.String())
+	}
+	if unauth := doJSON(handler, http.MethodGet, paymentPath, nil, nil); unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("find without session: %d", unauth.Code)
+	}
+	otherSignup := doJSON(handler, http.MethodPost, "/api/auth/signup", map[string]string{
+		"email": "other-refresh@praxis.mx", "phone": "5512345679", "pin": "123456",
+	}, nil)
+	if otherSignup.Code != http.StatusCreated {
+		t.Fatalf("other signup: %d %s", otherSignup.Code, otherSignup.Body.String())
+	}
+	if foreign := doJSON(handler, http.MethodGet, paymentPath, nil, sessionCookieFrom(otherSignup)); foreign.Code != http.StatusNotFound {
+		t.Fatalf("another account must not read the payment: %d %s", foreign.Code, foreign.Body.String())
+	}
 }
