@@ -556,6 +556,18 @@ func TestOnboardingStep2OptionalAndProfileUpdate(t *testing.T) {
 	}
 }
 
+func TestHealth(t *testing.T) {
+	h := newHarness(accdomain.StrictPolicy(), nil)
+	response := doJSON(h.handler, http.MethodGet, "/api/health", nil, nil)
+	var body map[string]any
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || body["status"] != "ok" || len(body) != 1 {
+		t.Fatalf("health: %d %s", response.Code, response.Body)
+	}
+	if got := response.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("content type: %q", got)
+	}
+}
+
 func TestMalformedRequests(t *testing.T) {
 	h := newHarness(accdomain.StrictPolicy(), nil)
 	cookie := signUpAndVerify(t, h, "mal@praxis.mx", "5512345678", "123456")

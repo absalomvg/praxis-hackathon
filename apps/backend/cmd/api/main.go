@@ -39,6 +39,10 @@ func main() {
 		log.Fatal("PORT must be an integer between 1 and 65535")
 	}
 
+	links := paymentsdomain.Links{
+		Success: os.Getenv("PAYMENT_SUCCESS_URL"),
+		Back:    os.Getenv("PAYMENT_BACK_URL"),
+	}
 	var banks domain.BankRegistrar = infrastructure.NewUnavailablePey()
 	var collector paymentsdomain.Collector = paymentsinfra.UnavailableCollector{}
 	if key := os.Getenv("PEY_API_KEY"); key != "" {
@@ -49,6 +53,10 @@ func main() {
 		client := infrastructure.NewPeyClient(peyURL, key)
 		banks = client
 		collector = client
+		if !paymentsdomain.LinksReady(links) {
+			// Warn instead of exiting: CoDi keeps working and PAYMENT_LINK answers 422 until fixed.
+			log.Printf("WARNING: PAYMENT_SUCCESS_URL and PAYMENT_BACK_URL must be HTTPS to create payment links")
+		}
 	}
 	policy, warnings := accounts.PolicyFromEnv(os.Getenv)
 	log.Printf(
@@ -140,16 +148,13 @@ func main() {
 		Payments:       paymentsRepo,
 		PaymentVendors: paymentVendors,
 		Collector:      collector,
-		Links: paymentsdomain.Links{
-			Success: os.Getenv("PAYMENT_SUCCESS_URL"),
-			Back:    os.Getenv("PAYMENT_BACK_URL"),
-		},
-		WebhookSecret: os.Getenv("PEY_WEBHOOK_SECRET"),
-		Banks:         banks,
-		Hasher: accounts.NewPBKDF2Hasher(0),
-		Mailer: mailer,
-		Policy: policy,
-		Clock:  time.Now,
+		Links:          links,
+		WebhookSecret:  os.Getenv("PEY_WEBHOOK_SECRET"),
+		Banks:          banks,
+		Hasher:         accounts.NewPBKDF2Hasher(0),
+		Mailer:         mailer,
+		Policy:         policy,
+		Clock:          time.Now,
 	})
 	if err != nil {
 		log.Fatal(err)

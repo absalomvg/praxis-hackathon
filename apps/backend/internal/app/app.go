@@ -15,6 +15,7 @@ import (
 	"contractors-platform/backend/internal/modules/payments"
 	paymentsdomain "contractors-platform/backend/internal/modules/payments/domain"
 	paymentsinfra "contractors-platform/backend/internal/modules/payments/infrastructure"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -84,7 +85,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = writer.Write([]byte(`{"status":"ok"}`))
+		_ = json.NewEncoder(writer).Encode(healthResponse{Status: "ok"})
 	})
 	mux.HandleFunc("GET /api/contractors", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
@@ -123,6 +124,11 @@ func (gate vendorGate) Exists(id string) (bool, error) {
 
 type bankStatusLookup interface {
 	Lookup(ctx context.Context, bankAccountID string) ([]byte, error)
+}
+
+// healthResponse es el cuerpo público de GET /api/health (HealthResponse en OpenAPI).
+type healthResponse struct {
+	Status string `json:"status"`
 }
 
 type paymentVendorGate struct{ repository onbdomain.Repository }
