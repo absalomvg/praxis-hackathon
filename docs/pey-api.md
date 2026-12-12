@@ -49,7 +49,7 @@ Todas las llamadas hacia `https://api.pey.mx` se realizan exclusivamente desde e
     "qrImage": "data:image/png;base64,..."
   }
   ```
-- **Nota de conciliación:** Cancelar un cobro localmente no invalida un QR ya emitido ante Banxico. Si llega un webhook de pago para un cobro en estado `EXPIRED` o `CANCELLED`, el sistema debe transicionarlo a `SETTLED`.
+- **Nota de conciliación:** Cancelar un cobro localmente no invalida un QR ya emitido ante Banxico. Si llega un webhook de pago para un cobro cancelado, el cobro pasa a pagado (`SETTLED` en `/api/payments`). El vencimiento del QR (360 s) vence el intento, no el cobro: no hay un estado `EXPIRED` guardado.
 
 ### 2.3 Cuentas bancarias destino (`/bank-account`)
 

@@ -84,25 +84,25 @@ sequenceDiagram
 
 ## 3. Máquina de estados del cobro (`PaymentStatusDto`)
 
+El cobro guardado tiene tres estados: `pending`, `paid` y `cancelled`. `GET` y `POST /api/payments` los presentan como `PENDING_PAYMENT`, `SETTLED` y `CANCELLED`. El tablero usa `pending`, `paid` y `cancelled`.
+
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING_PAYMENT: Crea cobro (PAYMENT_LINK o CODI_QR)
+    [*] --> PENDING_PAYMENT: Crea cobro (PAYMENT_LINK, CODI_QR o CODI_PUSH)
     PENDING_PAYMENT --> PENDING_PAYMENT: Envía recordatorio (MSJ Reminder)
-    PENDING_PAYMENT --> SETTLED: Webhook pey (monto íntegro)
-    PENDING_PAYMENT --> UNDERPAID: Webhook pey (monto parcial)
-    PENDING_PAYMENT --> EXPIRED: Expira vigencia sin pago
+    PENDING_PAYMENT --> SETTLED: Webhook pey (cualquier pago)
     PENDING_PAYMENT --> CANCELLED: Cancelado por el contratista
-    EXPIRED --> SETTLED: Webhook de pago tardío
     CANCELLED --> SETTLED: Webhook de pago tardío
 ```
 
+**Vencido** no es un estado: es un cobro `pending` cuya `dueDate` es anterior a hoy en `America/Mexico_City`. El QR CoDi dura 360 segundos; al vencer expira el intento en Pey y el cobro sigue `pending`. Un pago parcial queda fuera del MVP: cualquier webhook de pago marca el cobro pagado. Un webhook tardío sobre un cobro cancelado lo pasa a pagado.
+
 ### Reglas de interfaz en el Dashboard (`Stage 3`)
 1. **Badges semánticos (texto + color):**
-   - `SETTLED` → `Pagado`
-   - `PENDING_PAYMENT` → `Pendiente`
-   - `EXPIRED` → `Vencido`
-   - `UNDERPAID` → `Incompleto`
-   - `CANCELLED` → `Cancelado`
+   - `SETTLED` (`paid`) → `Pagado`
+   - `PENDING_PAYMENT` (`pending`) → `Pendiente`
+   - `pending` con fecha de vencimiento pasada → `Vencido`
+   - `CANCELLED` (`cancelled`) → `Cancelado`
 2. **Filtros de tabla:** `Todos`, `Pendientes`, `Completados` y `Vencidos`.
 3. **Balance por cliente (`Per Client Balance`):** Calcula por cada cliente el monto total pagado (`settledAmountCents`) y el saldo pendiente (`pendingAmountCents`) a partir de sus cobros registrados.
 4. **Representación monetaria:** Todos los montos en contratos e interfaz interna viajan en centavos enteros (`amountCents`) y se formatean con números tabulares (`font-variant-numeric: tabular-nums`).

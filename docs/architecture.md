@@ -53,7 +53,7 @@ Hay dos adaptadores: memoria (por defecto, usado en las pruebas de rutas) y SQLi
 Para que `onboarding` y `dashboard` exijan sesión y propiedad 1:1 sin acoplarse a `accounts`:
 - `internal/platform/access` define el tipo técnico `Principal` y la interfaz `Guard` (`Session` y `Contractor`).
 - `onboarding` define el puerto `domain.Owners` (`Claimable`, `Claim`), implementado por `accounts/application/Owners`.
-- `dashboard` recibe `access.Guard` en `dashboard.Register` para proteger `/profile`.
+- `dashboard` recibe `access.Guard` en `dashboard.Register` para proteger sus rutas.
 
 ## Backend Go
 
@@ -63,6 +63,6 @@ El contrato público se documenta en `docs/openapi.json`; los DTO TypeScript de 
 
 ## Módulo dashboard
 
-`internal/modules/dashboard` es el tablero del microempresario (`contractor` en el código): vistas de lectura y acciones para actualizar sus cobros, todas bajo `/api/contractors/{contractorId}/dashboard`. El contrato completo está en `docs/dashboard-api.md`. No tiene almacenamiento propio: lee otros módulos mediante puertos (`domain.ProfileSource`, …) implementados con sus API públicas. Hoy solo `/profile` está implementado (lee `onboarding.Reader`); el resto espera al módulo de cobros y clientes. Las acciones de actualización delegan en ese módulo, que es dueño de los efectos en pey.
+`internal/modules/dashboard` es el tablero del microempresario (`contractor` en el código): vistas de lectura y acciones para actualizar sus cobros, todas bajo `/api/contractors/{contractorId}/dashboard`. El contrato completo está en `docs/dashboard-api.md`. No tiene almacenamiento propio: lee otros módulos mediante puertos (`domain.ProfileSource`, `ChargesSource`, `CustomersSource`, `ChargeCommands`) implementados con sus API públicas. Sirve perfil, cobros, clientes, actividad, y las acciones de editar, pago manual y cancelar; las escrituras delegan en `payments`, dueño de los efectos en pey. `GET /summary`, `GET /trend` y `GET /events` siguen en contrato.
 
 Las rutas, los parámetros y los mensajes son constantes en `presentation/contract.go`; los valores enumerados son tipos con constantes en `domain` y se reflejan como `enum` en OpenAPI y como uniones literales en TypeScript. Al agregar un valor, actualizar los tres lugares.
