@@ -37,6 +37,8 @@ type User struct {
 	CLABE            string
 	CodiStatus       string
 	BankAccountID    string
+	// Plan guardado del negocio (free por defecto). El plan vigente lo decide PlanFor.
+	Plan string
 }
 
 // BankAccount es la cuenta que Pey devolvió para una CLABE.

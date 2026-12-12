@@ -1160,6 +1160,7 @@
             "description": "Malformed JSON or unknown fields",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
           },
+          "409": { "description": "`client_limit_reached`: the free plan allows 5 active clients. Archive one first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
           "404": {
             "description": "Vendor was not found",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
@@ -1277,6 +1278,7 @@
             "description": "Not authenticated",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
           },
+          "409": { "description": "`client_limit_reached`: the free plan allows 5 active clients. Archive one first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
           "404": {
             "description": "Vendor or client was not found, or belongs to another account",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
@@ -3083,6 +3085,7 @@
               "payment_in_progress",
               "charge_not_remindable",
               "reminder_too_soon",
+              "client_limit_reached",
               "unauthenticated",
               "email_unverified",
               "account_locked",

@@ -21,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -154,11 +155,13 @@ func main() {
 		Links:          links,
 		WebhookSecret:  os.Getenv("PEY_WEBHOOK_SECRET"),
 		PeyEnabled:     os.Getenv("PEY_API_KEY") != "",
-		Banks:          banks,
-		Hasher:         accounts.NewPBKDF2Hasher(0),
-		Mailer:         mailer,
-		Policy:         policy,
-		Clock:          time.Now,
+		// PRO_CONTRACTOR_IDS: ids de negocio separados por comas que tienen plan pro.
+		ProContractorIDs: strings.Split(os.Getenv("PRO_CONTRACTOR_IDS"), ","),
+		Banks:            banks,
+		Hasher:           accounts.NewPBKDF2Hasher(0),
+		Mailer:           mailer,
+		Policy:           policy,
+		Clock:            time.Now,
 	})
 	if err != nil {
 		log.Fatal(err)

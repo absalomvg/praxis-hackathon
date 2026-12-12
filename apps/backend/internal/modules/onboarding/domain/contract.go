@@ -29,6 +29,7 @@ func Build(input Input) (User, map[string]string) {
 			Email: normalized.Client.Email,
 		},
 		CodiStatus: NotRegisteredStatus(),
+		Plan:       definitions.PlanFree,
 	}
 	if fieldErrors := Allow(user); len(fieldErrors) > 0 {
 		return User{}, fieldErrors

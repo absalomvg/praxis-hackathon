@@ -33,6 +33,8 @@ type Dependencies struct {
 	Collector      paymentsdomain.Collector
 	Links          paymentsdomain.Links
 	WebhookSecret  string
+	// ProContractorIDs son los negocios con plan pro (asignación administrativa, sin cobro).
+	ProContractorIDs []string
 	// PeyEnabled exige webhooks firmados: sin WebhookSecret se rechazan todos.
 	PeyEnabled bool
 	Banks      onbdomain.BankRegistrar
@@ -101,9 +103,13 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 		Policy:     deps.Policy,
 		Clock:      deps.Clock,
 	})
-	directory := clients.Register(mux, deps.Clients, deps.ClientVendors, acc.Guard)
+	// clients needs the plan that onboarding owns, and onboarding needs the clients directory:
+	// the cycle is closed here, once onboarding is registered.
+	plans := &clientPlans{}
+	directory := clients.Register(mux, deps.Clients, deps.ClientVendors, plans, acc.Guard)
 	clientAdapter := onboardingClients{directory: directory}
-	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, acc.Guard)
+	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, deps.ProContractorIDs, acc.Guard)
+	plans.source = onb.Plans
 	charges := payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled}, deps.Clock, acc.Guard)
 	dashboard.Register(mux, dashboardSources(onb.Reader, charges, directory, deps.Clock), acc.Guard)
 
@@ -178,6 +184,21 @@ func (source refreshingVendorSource) Account(vendorID string) (paymentsdomain.Ac
 		}
 	}
 	return account, true, nil
+}
+
+// clientPlans adapts onboarding.Plans to clients.Plans. source is set right after onboarding
+// is registered, before the server handles any request.
+type clientPlans struct{ source onboarding.Plans }
+
+func (adapter *clientPlans) ActiveClientLimit(vendorID string) (int, error) {
+	if adapter.source == nil {
+		return 0, nil
+	}
+	plan, found := adapter.source.Plan(vendorID)
+	if !found {
+		return 0, clients.ErrVendorNotFound
+	}
+	return plan.ActiveClientLimit, nil
 }
 
 type onboardingClients struct{ directory clients.Directory }

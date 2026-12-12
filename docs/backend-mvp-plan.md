@@ -46,7 +46,7 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 - [x] **3.6** `PATCH /charges/{id}`, `POST .../manual-payment`, `POST .../cancel` delegando en `payments`.
 
 ### Fase 4 · Plan y privacidad
-- [ ] **4.1** Plan del negocio (`free` / `pro`) y límite de 5 clientes activos en `clients`.
+- [x] **4.1** Plan del negocio (`free` / `pro`) y límite de 5 clientes activos en `clients`.
 - [ ] **4.2** `DELETE` de la cuenta: borra cuenta, negocio, clientes y cobros por los puertos de cada módulo.
 
 ### Después del MVP

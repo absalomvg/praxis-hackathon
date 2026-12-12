@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -1267,5 +1268,47 @@ func TestPaymentRefreshesPendingCodiStatusFromPey(t *testing.T) {
 	}
 	if foreign := doJSON(handler, http.MethodGet, paymentPath, nil, sessionCookieFrom(otherSignup)); foreign.Code != http.StatusNotFound {
 		t.Fatalf("another account must not read the payment: %d %s", foreign.Code, foreign.Body.String())
+	}
+}
+
+func TestFreePlanAllowsFiveActiveClients(t *testing.T) {
+	h := newHarness(accdomain.StrictPolicy(), nil)
+	cookie := signUpAndVerify(t, h, "plan@praxis.mx", "5512345678", "123456")
+	response := submit(h.handler, validInput(), cookie) // creates the first client
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &created)
+	path := "/api/contractors/" + created.ID + "/clients"
+	add := func(i int) *httptest.ResponseRecorder {
+		return doJSON(h.handler, http.MethodPost, path, map[string]string{
+			"entityType": "individual", "name": "Cliente " + strconv.Itoa(i),
+			"phone": "55000000" + strconv.Itoa(10+i), "email": "c" + strconv.Itoa(i) + "@example.com",
+		}, cookie)
+	}
+	var last string
+	for i := 2; i <= 5; i++ {
+		response := add(i)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("client %d: %d %s", i, response.Code, response.Body)
+		}
+		var client struct {
+			ClientID string `json:"clientId"`
+		}
+		_ = json.Unmarshal(response.Body.Bytes(), &client)
+		last = client.ClientID
+	}
+	sixth := add(6)
+	if sixth.Code != http.StatusConflict || !strings.Contains(sixth.Body.String(), `"client_limit_reached"`) || !strings.Contains(sixth.Body.String(), "5 clientes") {
+		t.Fatalf("6th active client: %d %s", sixth.Code, sixth.Body)
+	}
+	if archived := doJSON(h.handler, http.MethodPost, path+"/"+last+"/archive", nil, cookie); archived.Code != http.StatusOK {
+		t.Fatalf("archive: %d", archived.Code)
+	}
+	if response := add(6); response.Code != http.StatusCreated {
+		t.Fatalf("archiving frees a slot: %d %s", response.Code, response.Body)
+	}
+	if restored := doJSON(h.handler, http.MethodPost, path+"/"+last+"/unarchive", nil, cookie); restored.Code != http.StatusConflict {
+		t.Fatalf("restoring over the limit: %d %s", restored.Code, restored.Body)
 	}
 }

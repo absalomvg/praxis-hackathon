@@ -35,6 +35,10 @@ const (
 	MessageContentType     = "Usa Content-Type application/json."
 	MessageTooLarge        = "El cuerpo de la solicitud es demasiado grande."
 	MessageListStatus      = "Usa status=active, archived o all."
+	// MessageClientLimit lleva el máximo de clientes activos del plan.
+	MessageClientLimit = "Tu plan permite hasta %d clientes activos. Archiva uno para agregar o restaurar otro."
+	// CodeClientLimit es el ApiError.code cuando el plan no admite otro cliente activo.
+	CodeClientLimit = "client_limit_reached"
 )
 
 const (

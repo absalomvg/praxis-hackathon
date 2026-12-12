@@ -42,6 +42,9 @@ type Directory interface {
 // Repository guarda los clientes. Vendors solo indica si el vendedor existe.
 type Repository = domain.Repository
 
+// Plans dice cuántos clientes activos permite el plan del vendedor (0 = sin límite).
+type Plans = domain.Plans
+
 // Vendors no modifica el alta del vendedor.
 type Vendors = domain.Vendors
 
@@ -51,8 +54,8 @@ var ErrVendorNotFound = domain.ErrVendorNotFound
 type facade struct{ service *application.Service }
 
 // Register publica el directorio y devuelve la fachada que onboarding y payments usan.
-func Register(mux *http.ServeMux, repository Repository, vendors Vendors, guard access.Guard) Directory {
-	service := application.NewService(repository, vendors)
+func Register(mux *http.ServeMux, repository Repository, vendors Vendors, plans Plans, guard access.Guard) Directory {
+	service := application.NewService(repository, vendors, plans)
 	handler := presentation.New(service)
 	mux.HandleFunc("GET /api/contractors/{contractorId}/clients", guard.Contractor("contractorId", handler.List))
 	mux.HandleFunc("POST /api/contractors/{contractorId}/clients", guard.Contractor("contractorId", handler.Create))

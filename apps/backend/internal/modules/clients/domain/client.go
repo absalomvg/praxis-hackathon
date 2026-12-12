@@ -62,6 +62,17 @@ type Repository interface {
 	SetArchived(vendorID, clientID, archivedAt string) (Client, error)
 }
 
+// Plans dice cuántos clientes activos permite el plan del vendedor (0 = sin límite). El plan
+// pertenece al alta del vendedor; este módulo solo lo consulta.
+type Plans interface {
+	ActiveClientLimit(vendorID string) (int, error)
+}
+
+// ClientLimitReached avisa que el plan no admite otro cliente activo.
+type ClientLimitReached struct{ Limit int }
+
+func (ClientLimitReached) Error() string { return "límite de clientes activos" }
+
 // Vendors indica si el alta del vendedor existe. No la modifica.
 type Vendors interface {
 	Exists(id string) (bool, error)

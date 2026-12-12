@@ -100,6 +100,11 @@ func writeClient(writer http.ResponseWriter, status int, client domain.Client, f
 		writeJSON(writer, http.StatusNotFound, map[string]string{"message": domain.ClientMissingMessage()})
 		return
 	}
+	var limit domain.ClientLimitReached
+	if errors.As(err, &limit) {
+		writeJSON(writer, http.StatusConflict, map[string]string{"message": domain.ClientLimitMessage(limit.Limit), "code": domain.ClientLimitCode()})
+		return
+	}
 	if err != nil {
 		writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
 		return

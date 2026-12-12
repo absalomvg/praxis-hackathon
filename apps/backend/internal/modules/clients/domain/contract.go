@@ -2,6 +2,7 @@ package domain
 
 import (
 	"contractors-platform/backend/internal/modules/clients/definitions"
+	"fmt"
 	"net/mail"
 	"strings"
 	"unicode/utf8"
@@ -216,6 +217,20 @@ func (status ListStatus) Filter(clients []Client) []Client {
 
 // ActiveOnly es el filtro de los consumidores internos (cobros, plan).
 func ActiveOnly() ListStatus { return ListStatus(definitions.StatusActive) }
+
+// AllowsAnotherActive indica si el plan admite un cliente activo más (limit 0 = sin límite).
+func AllowsAnotherActive(active []Client, limit int) error {
+	if limit > 0 && len(ActiveOnly().Filter(active)) >= limit {
+		return ClientLimitReached{Limit: limit}
+	}
+	return nil
+}
+
+// ClientLimitMessage es el mensaje con el máximo del plan.
+func ClientLimitMessage(limit int) string { return fmt.Sprintf(definitions.MessageClientLimit, limit) }
+
+// ClientLimitCode es el ApiError.code del límite del plan.
+func ClientLimitCode() string { return definitions.CodeClientLimit }
 
 func ListStatusMessage() string { return definitions.MessageListStatus }
 func ListStatusField() string   { return definitions.QueryStatus }

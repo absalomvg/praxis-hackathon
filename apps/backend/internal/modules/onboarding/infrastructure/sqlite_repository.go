@@ -1,7 +1,9 @@
 package infrastructure
 
 import (
+	"contractors-platform/backend/internal/modules/onboarding/definitions"
 	"contractors-platform/backend/internal/modules/onboarding/domain"
+	"contractors-platform/backend/internal/platform/database"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
@@ -37,21 +39,23 @@ type SQLiteRepository struct {
 	vendors *sql.DB
 }
 
-// NewSQLiteRepository crea las tablas del vendedor, su negocio y su cuenta.
+// NewSQLiteRepository aplica las migraciones pendientes del vendedor, su negocio y su cuenta.
 func NewSQLiteRepository(vendors *sql.DB) (*SQLiteRepository, error) {
-	if err := execEach(vendors, vendorTables()); err != nil {
+	if err := database.Migrate(vendors, "onboarding", vendorMigrations()); err != nil {
 		return nil, err
 	}
 	return &SQLiteRepository{vendors: vendors}, nil
 }
 
-func execEach(db *sql.DB, statements []string) error {
-	for _, statement := range statements {
-		if _, err := db.Exec(statement); err != nil {
-			return err
-		}
+// vendorMigrations es el historial del esquema del alta. La versión 1 es el esquema previo a
+// las migraciones (idempotente para bases existentes).
+func vendorMigrations() []database.Migration {
+	return []database.Migration{
+		{Version: 1, Name: "baseline", Statements: vendorTables()},
+		{Version: 2, Name: "vendor_plan", Statements: []string{
+			`ALTER TABLE vendors ADD COLUMN plan TEXT NOT NULL DEFAULT '` + definitions.PlanFree + `'`,
+		}},
 	}
-	return nil
 }
 
 func newID() (string, error) {
@@ -106,8 +110,12 @@ func (repository *SQLiteRepository) Save(user domain.User) (domain.User, error) 
 	if err != nil {
 		return domain.User{}, err
 	}
-	_, err = transaction.Exec(`INSERT INTO vendors (id, name, profession) VALUES (?, ?, ?)`,
-		user.ID, user.Name, user.Profession)
+	plan := user.Plan
+	if plan == "" {
+		plan = definitions.PlanFree
+	}
+	_, err = transaction.Exec(`INSERT INTO vendors (id, name, profession, plan) VALUES (?, ?, ?, ?)`,
+		user.ID, user.Name, user.Profession, plan)
 	if err != nil {
 		_ = transaction.Rollback()
 		return domain.User{}, err
@@ -252,14 +260,14 @@ func (repository *SQLiteRepository) FindByCLABE(clabe string) (domain.User, bool
 func (repository *SQLiteRepository) findOne(whereClause, arg string) (domain.User, bool) {
 	var user domain.User
 	var taxRegime sql.NullString
-	err := repository.vendors.QueryRow(`SELECT vendors.id, vendors.name, vendors.profession,
+	err := repository.vendors.QueryRow(`SELECT vendors.id, vendors.name, vendors.profession, vendors.plan,
 		businesses.business_name, businesses.business_activity, businesses.rfc, businesses.tax_regime,
 		bank_accounts.clabe, bank_accounts.codi_status, bank_accounts.bank_account_id
 		FROM vendors
 		JOIN businesses ON businesses.vendor_id = vendors.id
 		JOIN bank_accounts ON bank_accounts.vendor_id = vendors.id
 		WHERE `+whereClause, arg).Scan(
-		&user.ID, &user.Name, &user.Profession, &user.BusinessName, &user.BusinessActivity, &user.RFC, &taxRegime,
+		&user.ID, &user.Name, &user.Profession, &user.Plan, &user.BusinessName, &user.BusinessActivity, &user.RFC, &taxRegime,
 		&user.CLABE, &user.CodiStatus, &user.BankAccountID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {

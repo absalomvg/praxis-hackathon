@@ -10,11 +10,28 @@ import (
 type Service struct {
 	repository domain.Repository
 	vendors    domain.Vendors
+	plans      domain.Plans
 }
 
-// NewService prepara el acto con el almacén y la lectura del vendedor.
-func NewService(repository domain.Repository, vendors domain.Vendors) *Service {
-	return &Service{repository: repository, vendors: vendors}
+// NewService prepara el acto con el almacén, la lectura del vendedor y su plan.
+func NewService(repository domain.Repository, vendors domain.Vendors, plans domain.Plans) *Service {
+	return &Service{repository: repository, vendors: vendors, plans: plans}
+}
+
+// allowAnotherActive revisa el límite de clientes activos del plan del vendedor.
+func (service *Service) allowAnotherActive(vendorID string) error {
+	if service.plans == nil {
+		return nil
+	}
+	limit, err := service.plans.ActiveClientLimit(vendorID)
+	if err != nil || limit == 0 {
+		return err
+	}
+	clients, err := service.repository.List(vendorID)
+	if err != nil {
+		return err
+	}
+	return domain.AllowsAnotherActive(clients, limit)
 }
 
 // SaveFirst guarda el primer cliente que llega con el alta.
@@ -37,6 +54,9 @@ func (service *Service) Create(vendorID string, input domain.Input) (domain.Clie
 	client, fieldErrors := domain.BuildDashboard(vendorID, input)
 	if len(fieldErrors) > 0 {
 		return domain.Client{}, fieldErrors, nil
+	}
+	if err := service.allowAnotherActive(vendorID); err != nil {
+		return domain.Client{}, nil, err
 	}
 	saved, err := service.repository.Save(client)
 	if errors.Is(err, domain.ErrPhoneTaken) {
@@ -101,8 +121,13 @@ func (service *Service) Archive(vendorID, clientID string, now time.Time) (domai
 	})
 }
 
-// Unarchive vuelve a activar al cliente.
+// Unarchive vuelve a activar al cliente si el plan admite otro cliente activo.
 func (service *Service) Unarchive(vendorID, clientID string) (domain.Client, error) {
+	if current, found, err := service.repository.Find(vendorID, clientID); err == nil && found && current.Archived() {
+		if err := service.allowAnotherActive(vendorID); err != nil {
+			return domain.Client{}, err
+		}
+	}
 	return service.setArchived(vendorID, clientID, func(domain.Client) string { return "" })
 }
 
