@@ -45,6 +45,7 @@ const (
 	PeyName       = "name"
 	PeyCLABE      = "clabe"
 	PeyEntity     = "entity"
+	PeyTaxID      = "taxId"
 	PeyID         = "id"
 	PeyCodiStatus = "codiStatus"
 )

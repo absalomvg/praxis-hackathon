@@ -137,12 +137,16 @@ func EncodeRegistration(user User) ([]byte, bool) {
 	if alias == "" {
 		alias = user.Name
 	}
-	body, err := json.Marshal(map[string]string{
+	payload := map[string]string{
 		definitions.PeyAlias:  alias,
 		definitions.PeyName:   name,
 		definitions.PeyCLABE:  user.CLABE,
 		definitions.PeyEntity: entity,
-	})
+	}
+	if user.RFC != "" {
+		payload[definitions.PeyTaxID] = user.RFC
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, false
 	}
