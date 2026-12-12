@@ -43,7 +43,7 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 - [x] **3.3** `GET /customers`, `GET /customers/{id}` (saldo por cliente, standing).
 - [ ] **3.4** `GET /summary` (KPIs, ahorro en comisiones, deudores).
 - [x] **3.5** `GET /activity`.
-- [ ] **3.6** `PATCH /charges/{id}`, `POST .../manual-payment`, `POST .../cancel` delegando en `payments`.
+- [x] **3.6** `PATCH /charges/{id}`, `POST .../manual-payment`, `POST .../cancel` delegando en `payments`.
 
 ### Fase 4 · Plan y privacidad
 - [ ] **4.1** Plan del negocio (`free` / `pro`) y límite de 5 clientes activos en `clients`.

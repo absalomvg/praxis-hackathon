@@ -114,3 +114,21 @@ func writeFailure(writer http.ResponseWriter, err error) {
 		writeJSON(writer, http.StatusInternalServerError, ErrorResponse{Message: messageDashboardFailure})
 	}
 }
+
+type chargeResult struct {
+	charge      domain.Charge
+	fieldErrors map[string]string
+	err         error
+}
+
+// writeCharge answers an action: 422 with field errors, the mapped error, or the updated charge.
+func (handler *Handler) writeCharge(writer http.ResponseWriter, result chargeResult) {
+	switch {
+	case len(result.fieldErrors) > 0:
+		writeJSON(writer, http.StatusUnprocessableEntity, ErrorResponse{Message: messageInvalidCharge, Errors: result.fieldErrors})
+	case result.err != nil:
+		writeFailure(writer, result.err)
+	default:
+		writeJSON(writer, http.StatusOK, toChargeResponse(result.charge, handler.service.Today()))
+	}
+}

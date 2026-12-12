@@ -118,6 +118,11 @@ const (
 	messageChargeNotCancellable = "Solo puedes cancelar cobros pendientes."
 	messagePaymentInProgress    = "Hay un pago en proceso para este cobro. Inténtalo en unos minutos."
 	messageDashboardFailure     = "No fue posible obtener la información del tablero."
+	messageNotSupportedYet      = "Las notas y etiquetas todavía no están disponibles."
+	messageContentType          = "Usa Content-Type application/json."
+	messageInvalidJSON          = "El JSON es inválido o contiene campos desconocidos."
+	messageOneObject            = "Envía un único objeto JSON."
+	messageTooLarge             = "El cuerpo de la solicitud es demasiado grande."
 )
 
 type ErrorResponse struct {

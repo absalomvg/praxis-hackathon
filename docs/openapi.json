@@ -2217,7 +2217,7 @@
           "dashboard"
         ],
         "summary": "Edit a charge",
-        "description": "Edits billing fields of a `pending` charge (concept, due date, amount) or organization fields of any charge (note, tags). Billing changes emit `charge_updated`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Edits billing fields of a `pending` charge (concept, due date, amount) or organization fields of any charge (note, tags). Billing changes emit `charge_updated`. `note` and `tags` are not supported yet: sending them answers 422 on that field.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2318,7 +2318,7 @@
           "dashboard"
         ],
         "summary": "Mark as paid outside pey",
-        "description": "For cash, transfers or other money received outside pey. Sets `status = paid`, emits `payment_received` (PAGADO stamp). Only `pending` charges; the charges module invalidates any active pey request.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "For cash, transfers or other money received outside pey. Sets `status = paid`, emits `payment_received` (PAGADO stamp). Only `pending` charges; the charges module invalidates any active pey request. The optional `note` is accepted but not stored yet.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2415,7 +2415,7 @@
           "dashboard"
         ],
         "summary": "Cancel a pending charge",
-        "description": "Sets `status = cancelled` and emits `charge_cancelled`. If the customer still pays an old pey request, the charges module records the payment and the charge becomes `paid`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Sets `status = cancelled` and emits `charge_cancelled`. If the customer still pays an old pey request, the charges module records the payment and the charge becomes `paid`. The optional `reason` is accepted but not stored yet.",
         "parameters": [
           {
             "name": "contractorId",

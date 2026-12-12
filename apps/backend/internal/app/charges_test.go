@@ -363,3 +363,57 @@ func TestDashboardActivityFeedIsTheEventLog(t *testing.T) {
 		t.Fatalf("bad cursor: %d", bad.Code)
 	}
 }
+
+func TestDashboardChargeActionsGoThroughPayments(t *testing.T) {
+	h := newChargeHarness(t)
+	charge := h.createQR(t)
+	base := "/api/contractors/" + h.vendor + "/dashboard/charges/" + charge.ID
+	type row struct {
+		Status         string   `json:"status"`
+		Version        int      `json:"version"`
+		Concept        string   `json:"concept"`
+		PaymentMethod  *string  `json:"paymentMethod"`
+		EditableFields []string `json:"editableFields"`
+	}
+	read := func(response *httptest.ResponseRecorder) row {
+		var value row
+		_ = json.Unmarshal(response.Body.Bytes(), &value)
+		return value
+	}
+	expectCode := func(name string, response *httptest.ResponseRecorder, status int, code string) {
+		t.Helper()
+		if response.Code != status || (code != "" && !strings.Contains(response.Body.String(), `"code":"`+code+`"`)) {
+			t.Fatalf("%s: %d %s", name, response.Code, response.Body)
+		}
+	}
+
+	edited := doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 1, "concept": "Instalación eléctrica"}, h.cookie)
+	if edited.Code != http.StatusOK || read(edited).Version != 2 || read(edited).Concept != "Instalación eléctrica" {
+		t.Fatalf("edit concept: %d %s", edited.Code, edited.Body)
+	}
+	expectCode("stale version", doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 1, "concept": "Otro"}, h.cookie), http.StatusConflict, "version_conflict")
+	expectCode("amount during live QR", doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 2, "amountCents": 50000}, h.cookie), http.StatusConflict, "payment_in_progress")
+	expectCode("manual during live QR", doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 2, "method": "cash"}, h.cookie), http.StatusConflict, "payment_in_progress")
+	expectCode("note not supported", doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 2, "note": "hola"}, h.cookie), http.StatusUnprocessableEntity, "")
+	expectCode("bad manual method", doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 2, "method": "codi"}, h.cookie), http.StatusUnprocessableEntity, "")
+
+	h.clock.Advance(7 * time.Minute)
+	paid := doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 2, "method": "cash"}, h.cookie)
+	if paid.Code != http.StatusOK || read(paid).Status != "paid" || read(paid).PaymentMethod == nil || *read(paid).PaymentMethod != "cash" || len(read(paid).EditableFields) != 0 {
+		t.Fatalf("manual payment: %d %s", paid.Code, paid.Body)
+	}
+	expectCode("cancel a paid charge", doJSON(h.handler, http.MethodPost, base+"/cancel", map[string]any{"version": 3}, h.cookie), http.StatusConflict, "charge_not_cancellable")
+
+	second := h.createQR(t)
+	cancelled := doJSON(h.handler, http.MethodPost, "/api/contractors/"+h.vendor+"/dashboard/charges/"+second.ID+"/cancel", map[string]any{"version": 1, "reason": "duplicado"}, h.cookie)
+	if cancelled.Code != http.StatusOK || read(cancelled).Status != "cancelled" {
+		t.Fatalf("cancel: %d %s", cancelled.Code, cancelled.Body)
+	}
+	other := doJSON(h.handler, http.MethodPost, "/api/auth/signup", map[string]string{"email": "otro@praxis.mx", "phone": "5512345679", "pin": "123456"}, nil)
+	if foreign := doJSON(h.handler, http.MethodPost, base+"/cancel", map[string]any{"version": 3}, sessionCookieFrom(other)); foreign.Code != http.StatusNotFound {
+		t.Fatalf("another account: %d", foreign.Code)
+	}
+	if unknown := doJSON(h.handler, http.MethodPatch, "/api/contractors/"+h.vendor+"/dashboard/charges/nope", map[string]any{"version": 1, "concept": "x"}, h.cookie); unknown.Code != http.StatusNotFound {
+		t.Fatalf("unknown charge: %d %s", unknown.Code, unknown.Body)
+	}
+}
