@@ -42,6 +42,8 @@ interface ProfileViewProps {
   readonly onResetDemo: () => void;
   readonly onLoadDemo: () => void;
   readonly onSignOut?: () => void;
+  readonly onDeleteAccount?: () => Promise<void>;
+  readonly onRetryBank?: () => Promise<void>;
 }
 
 const TAXPAYER_LABELS: Record<DashboardProfileDto['business']['taxpayerType'], string> = {
@@ -109,6 +111,8 @@ export function ProfileView({
   onResetDemo,
   onLoadDemo,
   onSignOut,
+  onDeleteAccount,
+  onRetryBank,
 }: ProfileViewProps) {
   const baseId = useId();
   const [editing, setEditing] = useState(false);
@@ -126,6 +130,11 @@ export function ProfileView({
   const [taxRegime, setTaxRegime] = useState(profile.business.taxRegime ?? '');
   const [clabeInput, setClabeInput] = useState('');
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [retryingBank, setRetryingBank] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
 
   const codiMeta = profile.business.codiStatus
     ? CODI_STATUS_LABELS[profile.business.codiStatus] ?? { label: profile.business.codiStatus, tone: 'is-pending' as const }
@@ -210,6 +219,33 @@ export function ProfileView({
     }
   }
 
+  async function handleConfirmDelete() {
+    if (!onDeleteAccount || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await onDeleteAccount();
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'No fue posible eliminar la cuenta.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function handleRetryBank() {
+    if (!onRetryBank || retryingBank) return;
+    setRetryingBank(true);
+    setRetryError(null);
+    try {
+      await onRetryBank();
+    } catch (error) {
+      const apiErr = error as { message?: string; fields?: Record<string, string> };
+      setRetryError(apiErr.fields?.clabe ?? apiErr.message ?? 'No fue posible registrar la cuenta bancaria.');
+    } finally {
+      setRetryingBank(false);
+    }
+  }
+
   const pendingLabels = profile.onboarding.pendingFields.map(
     (field) => PENDING_FIELD_LABELS[field] ?? field,
   );
@@ -235,8 +271,51 @@ export function ProfileView({
               Cerrar sesión
             </button>
           )}
+          {onDeleteAccount && (
+            <button
+              type="button"
+              className="db-btn-ghost v2-danger-text"
+              onClick={() => {
+                setDeleteError(null);
+                setConfirmDelete(true);
+              }}
+            >
+              Eliminar cuenta
+            </button>
+          )}
         </div>
       </div>
+
+      {confirmDelete && onDeleteAccount && (
+        <article className="db-card db-stack" aria-label="Confirmar eliminación de la cuenta">
+          <h3>Eliminar cuenta</h3>
+          <p className="db-muted">
+            Esto borra tus cobros, tus clientes, el alta del negocio y el acceso a Praxis. Pey conserva la CLABE.
+            No se puede deshacer.
+          </p>
+          {deleteError && (
+            <p role="alert" className="db-error-banner">
+              {deleteError}
+            </p>
+          )}
+          <div className="db-row-actions">
+            <button type="button" className="db-btn-accent" disabled={deleting} onClick={() => void handleConfirmDelete()}>
+              {deleting ? 'Eliminando…' : 'Confirmar eliminación'}
+            </button>
+            <button
+              type="button"
+              className="db-btn-secondary"
+              disabled={deleting}
+              onClick={() => {
+                setDeleteError(null);
+                setConfirmDelete(false);
+              }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </article>
+      )}
 
       <article className="v2-bank-hero-card" aria-label="Cuenta de depósito CoDi">
         <div className="v2-bank-hero-top">
@@ -253,6 +332,18 @@ export function ProfileView({
           Los cobros CoDi® y enlaces de pago se liquidan directamente entre bancos vía Pey / Banxico. Praxis nunca
           custodia tu dinero.
         </p>
+        {profile.business.clabeLast4 && !profile.business.bankReady && onRetryBank && (
+          <div className="db-stack">
+            {retryError && (
+              <p role="alert" className="db-error-banner">
+                {retryError}
+              </p>
+            )}
+            <button type="button" className="db-btn-secondary" disabled={retryingBank} onClick={() => void handleRetryBank()}>
+              {retryingBank ? 'Registrando…' : 'Reintentar registro'}
+            </button>
+          </div>
+        )}
       </article>
 
       {profile.onboarding.status === 'incomplete' && !editing && onUpdateProfile && (

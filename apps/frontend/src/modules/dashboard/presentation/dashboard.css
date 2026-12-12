@@ -1608,6 +1608,78 @@
   display: none;
 }
 
+.v2-trend {
+  background: var(--db-surface);
+  border: 1px solid var(--db-border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v2-trend-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-trend-legend {
+  display: flex;
+  gap: 10px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.v2-trend-key::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+
+.v2-trend-key.is-collected::before {
+  background: var(--db-primary, #0f766e);
+}
+
+.v2-trend-key.is-issued::before {
+  background: var(--db-ink-soft, #94a3b8);
+}
+
+.v2-trend-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 72px;
+}
+
+.v2-trend-col {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 1px;
+}
+
+.v2-trend-bar {
+  width: 45%;
+  border-radius: 3px 3px 0 0;
+  min-height: 0;
+}
+
+.v2-trend-bar.is-collected {
+  background: var(--db-primary, #0f766e);
+}
+
+.v2-trend-bar.is-issued {
+  background: var(--db-ink-soft, #94a3b8);
+}
+
 .v2-kpi-tile {
   background: var(--db-surface);
   border: 1px solid var(--db-border);

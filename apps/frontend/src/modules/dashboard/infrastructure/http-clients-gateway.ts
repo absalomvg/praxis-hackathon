@@ -1,10 +1,6 @@
-import type { ApiErrorResponse, CustomerRowDto, VendorClientDto } from '@platform/contracts';
+import type { ApiErrorResponse, VendorClientDto } from '@platform/contracts';
 import { DashboardApiError, type CustomersDirectoryGateway } from '../application/dashboard-gateway';
-import {
-  customerDisplayLabel,
-  type CustomerProfileRecord,
-  type NewCustomerInput,
-} from '../domain/dashboard';
+import { type CustomerProfileRecord, type NewCustomerInput } from '../domain/dashboard';
 
 function clientBody(input: NewCustomerInput) {
   return {
@@ -34,24 +30,7 @@ async function toError(response: Response): Promise<DashboardApiError> {
     /* Non-JSON error body. */
   }
   const fieldMessage = error?.errors ? Object.values(error.errors).find((message) => message) : undefined;
-  return new DashboardApiError(fieldMessage ?? error?.message ?? 'No fue posible guardar el cliente.', response.status, error?.code, error?.errors);
-}
-
-/** The list has no stored balances yet, so every row stands up to date at zero. */
-export function clientToRow(client: VendorClientDto): CustomerRowDto {
-  return {
-    customerId: client.clientId,
-    name: customerDisplayLabel({
-      entityType: client.entityType,
-      name: client.name,
-      business: businessOf(client),
-    }),
-    standing: 'up_to_date',
-    balance: { outstandingCents: 0, overdueCents: 0 },
-    lastPayment: null,
-    nextDueDate: null,
-    oldestDueDate: null,
-  };
+  return new DashboardApiError(fieldMessage ?? error?.message ?? 'No fue posible guardar el cliente.', response.status, error?.code, error?.errors ?? {});
 }
 
 export function clientToProfile(client: VendorClientDto): CustomerProfileRecord {
@@ -80,19 +59,35 @@ function businessOf(client: VendorClientDto): CustomerProfileRecord['business'] 
   };
 }
 
-/** Reads and writes /api/contractors/{contractorId}/clients. */
+function clientsCollection(contractorId: string): string {
+  return `/api/contractors/${encodeURIComponent(contractorId)}/clients`;
+}
+
+async function readClientList(response: Response): Promise<VendorClientDto[]> {
+  if (!response.ok) throw await toError(response);
+  return response.json() as Promise<VendorClientDto[]>;
+}
+
+/** Reads and writes /api/contractors/{contractorId}/clients. Archive lives on that module too. */
 export const httpCustomersDirectory: CustomersDirectoryGateway = {
   async list(contractorId, signal) {
-    const response = await fetch(`/api/contractors/${encodeURIComponent(contractorId)}/clients`, {
+    const response = await fetch(clientsCollection(contractorId), {
       headers: { Accept: 'application/json' },
       signal,
     });
-    if (!response.ok) throw await toError(response);
-    return response.json() as Promise<VendorClientDto[]>;
+    return readClientList(response);
+  },
+
+  async listArchived(contractorId, signal) {
+    const response = await fetch(`${clientsCollection(contractorId)}?status=archived`, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    return readClientList(response);
   },
 
   async createCustomer(contractorId, input) {
-    const response = await fetch(`/api/contractors/${encodeURIComponent(contractorId)}/clients`, {
+    const response = await fetch(clientsCollection(contractorId), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(clientBody(input)),
@@ -101,10 +96,26 @@ export const httpCustomersDirectory: CustomersDirectoryGateway = {
   },
 
   async updateCustomer(contractorId, customerId, input) {
-    const response = await fetch(`/api/contractors/${encodeURIComponent(contractorId)}/clients/${encodeURIComponent(customerId)}`, {
+    const response = await fetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(clientBody(input)),
+    });
+    return readClient(response);
+  },
+
+  async archive(contractorId, customerId) {
+    const response = await fetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}/archive`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    });
+    return readClient(response);
+  },
+
+  async unarchive(contractorId, customerId) {
+    const response = await fetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}/unarchive`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
     });
     return readClient(response);
   },

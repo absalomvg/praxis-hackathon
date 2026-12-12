@@ -9,7 +9,7 @@ import {
   type AuthConfig,
 } from '../modules/auth';
 import { DashboardWorkspace } from '../modules/dashboard';
-import { OnboardingError, OnboardingForm, updateOnboardingProfile } from '../modules/onboarding';
+import { OnboardingError, OnboardingForm, retryOnboardingBank, updateOnboardingProfile } from '../modules/onboarding';
 import { dashboardPath, navigate, ROUTES, useRoute, type Route } from './router';
 
 type AuthState =
@@ -112,6 +112,12 @@ export function App() {
     } catch {
       /* Clear client state even if server logout fails. */
     }
+    setAuth({ status: 'anonymous' });
+    navigate(ROUTES.login);
+  }
+
+  async function handleDeleteAccount() {
+    await authGateway.deleteAccount();
     setAuth({ status: 'anonymous' });
     navigate(ROUTES.login);
   }
@@ -250,6 +256,21 @@ export function App() {
             preloadDemo={auth.account.demo}
             onNotFound={() => void handleOnboardingOrDashboardAuthFailure()}
             onSignOut={() => void handleSignOut()}
+            onDeleteAccount={handleDeleteAccount}
+            onRetryBank={async () => {
+              try {
+                await retryOnboardingBank(route.contractorId);
+              } catch (error) {
+                if (
+                  error instanceof OnboardingError &&
+                  (error.status === 401 || error.status === 403 || error.status === 404)
+                ) {
+                  await handleOnboardingOrDashboardAuthFailure();
+                  return;
+                }
+                throw error;
+              }
+            }}
             onUpdateProfile={async (patch) => {
               try {
                 await updateOnboardingProfile(route.contractorId, patch);

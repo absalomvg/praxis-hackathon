@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { DashboardProfileDto } from '@platform/contracts';
+import type { DashboardProfileDto, PaymentMethodDto } from '@platform/contracts';
 import type { CreatedChargeResult } from '../application/dashboard-gateway';
 import { formatMxnCents } from '../domain/dashboard';
 import { useCodiQrSrc } from './ChargeDeliveryPanels';
@@ -22,10 +22,19 @@ interface ActiveChargeViewProps {
   readonly onBack: () => void;
   readonly onSimulatePaid?: () => void;
   readonly onCancelCharge: () => void;
+  readonly onRequestAttempt: () => Promise<void>;
   readonly onNotify: (message: string) => void;
 }
 
 const INITIAL_QR_SECONDS = 360;
+
+function secondsUntil(expiresAt: string | undefined, method: PaymentMethodDto): number {
+  if (expiresAt) {
+    const remaining = Date.parse(expiresAt) - Date.now();
+    if (!Number.isNaN(remaining)) return Math.max(0, Math.ceil(remaining / 1000));
+  }
+  return method === 'CODI_QR' ? INITIAL_QR_SECONDS : 0;
+}
 
 function formatCountdown(seconds: number): string {
   const safe = Math.max(0, seconds);
@@ -42,21 +51,36 @@ export function ActiveChargeView({
   onBack,
   onSimulatePaid,
   onCancelCharge,
+  onRequestAttempt,
   onNotify,
 }: ActiveChargeViewProps) {
   const [remainingSeconds, setRemainingSeconds] = useState(INITIAL_QR_SECONDS);
+  const [renewing, setRenewing] = useState(false);
   const qrSrc = useCodiQrSrc(activeCharge.codiQrImage, activeCharge.codiQrString);
   const businessTitle = profile.business.name.trim() || profile.name;
-  const { charge, method, paymentLinkUrl, simulated } = activeCharge;
+  const { charge, method, paymentLinkUrl, simulated, attempt } = activeCharge;
+  const attemptExpired = attempt?.status === 'expired';
+  const expiresAt = attempt?.expiresAt;
 
   useEffect(() => {
-    setRemainingSeconds(INITIAL_QR_SECONDS);
-    if (method !== 'CODI_QR') return;
+    const initial = secondsUntil(expiresAt, method);
+    setRemainingSeconds(initial);
+    if (method !== 'CODI_QR' || initial === 0) return;
     const timer = window.setInterval(() => {
       setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [charge.chargeId, method]);
+  }, [charge.chargeId, method, expiresAt]);
+
+  async function handleRenew() {
+    if (renewing) return;
+    setRenewing(true);
+    try {
+      await onRequestAttempt();
+    } finally {
+      setRenewing(false);
+    }
+  }
 
   const shareMessage = `Hola ${charge.customerName}, te comparto tu cobro por ${formatMxnCents(charge.amountCents)} (${charge.concept}) a ${businessTitle}.${paymentLinkUrl ? ` Paga aquí: ${paymentLinkUrl}` : ''}`;
   const whatsappHref = customerPhone
@@ -101,16 +125,20 @@ export function ActiveChargeView({
 
         {method === 'CODI_QR' && (
           <div className="v2-qr-stage">
-            {qrSrc ? (
+            {attemptExpired ? (
+              <p className="v2-scan-instruction">Este código ya venció. Genera uno nuevo para que tu cliente pueda pagar.</p>
+            ) : qrSrc ? (
               <img className="v2-qr-image" src={qrSrc} alt="Código QR CoDi generado para escanear" />
             ) : (
               <div className="v2-qr-loading" role="status">
                 Generando imagen QR CoDi…
               </div>
             )}
-            <p className="v2-scan-instruction">
-              Pide a tu cliente escanear este código desde la app de su banco.
-            </p>
+            {!attemptExpired && (
+              <p className="v2-scan-instruction">
+                Pide a tu cliente escanear este código desde la app de su banco.
+              </p>
+            )}
           </div>
         )}
 
@@ -138,6 +166,12 @@ export function ActiveChargeView({
               {customerPhone ? ` en +52 ${customerPhone}` : ''}. Cuando autorice el pago lo verás aquí al instante.
             </p>
           </div>
+        )}
+
+        {attemptExpired && (
+          <button type="button" className="db-btn-accent" disabled={renewing} onClick={() => void handleRenew()}>
+            {renewing ? 'Generando código…' : 'Generar nuevo código'}
+          </button>
         )}
 
         <div className="v2-clabe-reassure">

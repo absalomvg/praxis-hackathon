@@ -10,6 +10,10 @@ export function updateOnboardingProfile(id: string, patch: UpdateOnboardingProfi
   return httpOnboardingGateway.update(id, patch);
 }
 
+export function retryOnboardingBank(id: string) {
+  return httpOnboardingGateway.retryBank(id);
+}
+
 export function OnboardingForm({
   onCreated,
   onAlreadyOnboarded,

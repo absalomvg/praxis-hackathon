@@ -23,16 +23,20 @@ import { BoltIcon, BuildingIcon, EditIcon, ListIcon, PlusIcon, UserIcon, XIcon }
 
 interface CustomersViewProps {
   readonly customersData: DashboardCustomersDto;
+  readonly archivedClients: readonly VendorClientDto[];
   readonly summary: DashboardSummaryDto;
   readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
   readonly initialOpenForm?: boolean;
   readonly onCreateCustomer: (input: NewCustomerInput) => Promise<VendorClientDto>;
   readonly onUpdateCustomer: (customerId: string, input: NewCustomerInput) => Promise<VendorClientDto>;
+  readonly onArchiveCustomer: (customerId: string) => Promise<void>;
+  readonly onUnarchiveCustomer: (customerId: string) => Promise<void>;
   readonly onChargeCustomer: (customerId: string) => void;
   readonly onViewCustomerCharges: (customerName: string) => void;
 }
 
 type EntityFilter = 'all' | CustomerEntityType;
+type DirectoryMode = 'active' | 'archived';
 
 const STANDING_BADGE_CLASS: Record<CustomerRowDto['standing'], string> = {
   overdue: 'is-overdue',
@@ -76,16 +80,22 @@ function recordToForm(record: CustomerProfileRecord): NewCustomerInput {
 
 export function CustomersView({
   customersData,
+  archivedClients,
   summary,
   customerDetails,
   initialOpenForm = false,
   onCreateCustomer,
   onUpdateCustomer,
+  onArchiveCustomer,
+  onUnarchiveCustomer,
   onChargeCustomer,
   onViewCustomerCharges,
 }: CustomersViewProps) {
   const [search, setSearch] = useState('');
   const [entityFilter, setEntityFilter] = useState<EntityFilter>('all');
+  const [directoryMode, setDirectoryMode] = useState<DirectoryMode>('active');
+  const [actingId, setActingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<{ customerId: string; message: string } | null>(null);
   const [formMode, setFormMode] = useState<{ open: boolean; editingCustomerId: string | null }>({
     open: initialOpenForm,
     editingCustomerId: null,
@@ -202,6 +212,36 @@ export function CustomersView({
     (row) => (customerDetails[row.customerId]?.entityType ?? 'individual') === 'company',
   ).length;
   const individualCount = customersData.customers.length - companyCount;
+  const archivedCompanyCount = archivedClients.filter((client) => client.entityType === 'company').length;
+  const archivedIndividualCount = archivedClients.length - archivedCompanyCount;
+  const typeCompanyCount = directoryMode === 'archived' ? archivedCompanyCount : companyCount;
+  const typeIndividualCount = directoryMode === 'archived' ? archivedIndividualCount : individualCount;
+  const typeAllCount = directoryMode === 'archived' ? archivedClients.length : customersData.customers.length;
+  const visibleArchived = archivedClients.filter((client) => {
+    if (entityFilter !== 'all' && client.entityType !== entityFilter) return false;
+    if (!normalizedTerm) return true;
+    const haystacks = [client.name, client.phone, client.email, client.legalName, client.tradeName, client.rfc];
+    return haystacks.some((value) => value && value.toLowerCase().includes(normalizedTerm));
+  });
+  const planLimit = summary.customers.limit;
+  const activeLine = planLimit != null
+    ? `${summary.customers.active} de ${planLimit} clientes activos`
+    : `${summary.customers.active} clientes activos`;
+
+  async function runDirectoryAction(customerId: string, task: () => Promise<void>) {
+    setActingId(customerId);
+    setActionError(null);
+    try {
+      await task();
+    } catch (err) {
+      setActionError({
+        customerId,
+        message: err instanceof Error ? err.message : 'No fue posible actualizar el cliente.',
+      });
+    } finally {
+      setActingId(null);
+    }
+  }
 
   return (
     <div className="db-stack">
@@ -209,7 +249,7 @@ export function CustomersView({
         <div>
           <h2>Directorio de clientes</h2>
           <p className="db-muted">
-            {customersData.customers.length} clientes registrados · {summary.outstanding.customerCount} con saldo pendiente
+            {activeLine} · {summary.outstanding.customerCount} con saldo pendiente
           </p>
         </div>
         <button
@@ -495,6 +535,26 @@ export function CustomersView({
       )}
 
       <div className="db-section-header">
+        <div className="db-filter-row" role="tablist" aria-label="Estado del cliente">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={directoryMode === 'active'}
+            className="db-filter-pill"
+            onClick={() => setDirectoryMode('active')}
+          >
+            Activos ({summary.customers.active})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={directoryMode === 'archived'}
+            className="db-filter-pill"
+            onClick={() => setDirectoryMode('archived')}
+          >
+            Archivados ({archivedClients.length})
+          </button>
+        </div>
         <div className="db-filter-row" role="tablist" aria-label="Filtrar por tipo de cliente">
           <button
             type="button"
@@ -503,7 +563,7 @@ export function CustomersView({
             className="db-filter-pill"
             onClick={() => setEntityFilter('all')}
           >
-            Todos ({customersData.customers.length})
+            Todos ({typeAllCount})
           </button>
           <button
             type="button"
@@ -512,7 +572,7 @@ export function CustomersView({
             className="db-filter-pill"
             onClick={() => setEntityFilter('company')}
           >
-            Empresas / Comercios ({companyCount})
+            Empresas / Comercios ({typeCompanyCount})
           </button>
           <button
             type="button"
@@ -521,7 +581,7 @@ export function CustomersView({
             className="db-filter-pill"
             onClick={() => setEntityFilter('individual')}
           >
-            Personas físicas ({individualCount})
+            Personas físicas ({typeIndividualCount})
           </button>
         </div>
 
@@ -535,7 +595,63 @@ export function CustomersView({
         />
       </div>
 
-      {visibleCustomers.length === 0 ? (
+      {directoryMode === 'archived' ? (
+        visibleArchived.length === 0 ? (
+          <div className="db-card">
+            <p className="db-muted">
+              {archivedClients.length === 0
+                ? 'No hay clientes archivados.'
+                : 'No hay clientes que coincidan con este filtro o búsqueda.'}
+            </p>
+          </div>
+        ) : (
+          <div className="db-clients-grid">
+            {visibleArchived.map((client) => {
+              const title = client.entityType === 'company' && client.legalName ? client.legalName : client.name;
+              const busy = actingId === client.clientId;
+              return (
+                <article key={client.clientId} className="db-card db-client-card">
+                  <div className="db-customer-badges">
+                    <span className={`db-badge ${client.entityType === 'company' ? 'is-company' : 'is-individual'}`}>
+                      {client.entityType === 'company' ? <BuildingIcon /> : <UserIcon />}
+                      <span>{CUSTOMER_ENTITY_LABELS[client.entityType]}</span>
+                    </span>
+                    <span className="db-badge">Archivado</span>
+                  </div>
+                  <h3>{title}</h3>
+                  <dl className="db-customer-details" aria-label={`Datos de ${client.name}`}>
+                    <div className="db-customer-details-item">
+                      <dt>Teléfono</dt>
+                      <dd className="tabular">{client.phone ? `+52 ${formatMxPhone(client.phone)}` : 'No registrado'}</dd>
+                    </div>
+                    <div className="db-customer-details-item">
+                      <dt>Correo</dt>
+                      <dd>{client.email || 'No registrado'}</dd>
+                    </div>
+                  </dl>
+                  {actionError?.customerId === client.clientId && (
+                    <p role="alert" className="db-error-banner">{actionError.message}</p>
+                  )}
+                  <div className="db-row-actions">
+                    <button
+                      type="button"
+                      className="db-btn-accent"
+                      disabled={busy}
+                      onClick={() => void runDirectoryAction(client.clientId, () => onUnarchiveCustomer(client.clientId))}
+                    >
+                      {busy ? 'Restaurando…' : 'Restaurar'}
+                    </button>
+                    <button type="button" className="db-btn-secondary" onClick={() => onViewCustomerCharges(client.name)}>
+                      <ListIcon />
+                      <span>Ver pagos</span>
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )
+      ) : visibleCustomers.length === 0 ? (
         <div className="db-card">
           <p className="db-muted">No hay clientes que coincidan con este filtro o búsqueda.</p>
         </div>
@@ -656,6 +772,10 @@ export function CustomersView({
                       : 'Sin cobros pendientes'}
                 </p>
 
+                {actionError?.customerId === row.customerId && (
+                  <p role="alert" className="db-error-banner">{actionError.message}</p>
+                )}
+
                 <div className="db-row-actions">
                   <button type="button" className="db-btn-accent" onClick={() => onChargeCustomer(row.customerId)}>
                     <BoltIcon />
@@ -668,6 +788,14 @@ export function CustomersView({
                   <button type="button" className="db-btn-ghost" onClick={() => openEditCustomerForm(row)}>
                     <EditIcon />
                     <span>Editar datos</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="db-btn-ghost"
+                    disabled={actingId === row.customerId}
+                    onClick={() => void runDirectoryAction(row.customerId, () => onArchiveCustomer(row.customerId))}
+                  >
+                    {actingId === row.customerId ? 'Archivando…' : 'Archivar'}
                   </button>
                 </div>
               </article>

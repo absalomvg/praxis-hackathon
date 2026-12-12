@@ -4,6 +4,7 @@ import type {
   DashboardChargeDto,
   DashboardProfileDto,
   DashboardSummaryDto,
+  DashboardTrendDto,
   PaymentMethodDto,
 } from '@platform/contracts';
 import type { CreatedChargeResult, NewChargeInput } from '../application/dashboard-gateway';
@@ -39,6 +40,7 @@ import {
 interface QuickChargeHomeProps {
   readonly profile: DashboardProfileDto;
   readonly summary: DashboardSummaryDto;
+  readonly trend: DashboardTrendDto | null;
   readonly recentCharges: readonly DashboardChargeDto[];
   readonly customers: readonly CustomerRowDto[];
   readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
@@ -56,6 +58,34 @@ interface QuickChargeHomeProps {
   readonly onOpenQuickAddClient: () => void;
 }
 
+function TrendChart({ trend }: { readonly trend: DashboardTrendDto | null }) {
+  if (!trend || trend.buckets.length === 0) return null;
+  const max = Math.max(1, ...trend.buckets.map((bucket) => Math.max(bucket.collectedCents, bucket.issuedCents)));
+  return (
+    <section className="v2-trend" aria-label="Cobrado y emitido en el periodo">
+      <div className="v2-trend-head">
+        <span className="v2-kpi-eyebrow">COBRADO Y EMITIDO</span>
+        <span className="v2-trend-legend">
+          <span className="v2-trend-key is-collected">Cobrado</span>
+          <span className="v2-trend-key is-issued">Emitido</span>
+        </span>
+      </div>
+      <div className="v2-trend-bars">
+        {trend.buckets.map((bucket) => (
+          <div
+            key={`${bucket.start}-${bucket.end}`}
+            className="v2-trend-col"
+            title={`${bucket.start}: cobrado ${formatMxnCents(bucket.collectedCents)}, emitido ${formatMxnCents(bucket.issuedCents)}`}
+          >
+            <span className="v2-trend-bar is-collected" style={{ height: `${Math.max((bucket.collectedCents / max) * 100, bucket.collectedCents > 0 ? 4 : 0)}%` }} />
+            <span className="v2-trend-bar is-issued" style={{ height: `${Math.max((bucket.issuedCents / max) * 100, bucket.issuedCents > 0 ? 4 : 0)}%` }} />
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const BADGE_CLASS: Record<string, string> = {
   pending: 'is-pending',
   overdue: 'is-overdue',
@@ -66,6 +96,7 @@ const BADGE_CLASS: Record<string, string> = {
 export function QuickChargeHome({
   profile,
   summary,
+  trend,
   recentCharges,
   customers,
   customerDetails,
@@ -86,25 +117,20 @@ export function QuickChargeHome({
   const [amount, setAmount] = useState('500');
   const [concept, setConcept] = useState<string>(QUICK_CONCEPTS[0]);
   const [method, setMethod] = useState<PaymentMethodDto>('CODI_QR');
-  const [recipientValue, setRecipientValue] = useState<string>(selectedCustomerId || 'walkin');
+  const [recipientValue, setRecipientValue] = useState<string>(selectedCustomerId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Sync recipient if user jumped here from a specific client card.
   const effectiveRecipient =
-    recipientValue === 'walkin' ||
-    recipientValue.startsWith('group:') ||
-    customers.some((row) => row.customerId === recipientValue)
+    recipientValue.startsWith('group:') || customers.some((row) => row.customerId === recipientValue)
       ? recipientValue
-      : selectedCustomerId || 'walkin';
+      : selectedCustomerId;
 
   const selectedGroup = effectiveRecipient.startsWith('group:')
     ? groups.find((g) => g.groupId === effectiveRecipient.slice(6))
     : undefined;
-  const selectedCustomer =
-    !selectedGroup && effectiveRecipient !== 'walkin'
-      ? customers.find((c) => c.customerId === effectiveRecipient)
-      : undefined;
+  const selectedCustomer = !selectedGroup ? customers.find((c) => c.customerId === effectiveRecipient) : undefined;
 
   const amountCents = pesosToCents(amount);
   const displayAmount = amountCents !== null ? formatMxnCents(amountCents) : '$0.00';
@@ -112,8 +138,6 @@ export function QuickChargeHome({
   const activeSchedule = schedules
     .filter((item) => item.active)
     .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate))[0];
-
-  const requiresClient = method === 'CODI_PUSH';
 
   function handleRecipientChange(next: string) {
     setRecipientValue(next);
@@ -126,9 +150,7 @@ export function QuickChargeHome({
       }
       return;
     }
-    if (next !== 'walkin') {
-      onSelectCustomer(next);
-    }
+    if (next) onSelectCustomer(next);
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -161,18 +183,22 @@ export function QuickChargeHome({
       }
       return;
     }
-    if (requiresClient && !selectedCustomer) {
-      setError('Para CoDi Push elige un cliente con teléfono registrado, o usa QR CoDi / Link.');
+    if (!selectedCustomer) {
+      setError('Elige un cliente guardado para generar el cobro.');
+      return;
+    }
+    const detail = customerDetails[selectedCustomer.customerId];
+    if (method === 'CODI_PUSH' && !detail?.phone) {
+      setError('Para CoDi Push elige un cliente con teléfono registrado.');
       return;
     }
 
-    const detail = selectedCustomer ? customerDetails[selectedCustomer.customerId] : undefined;
     setBusy(true);
     setError(null);
     try {
       const result = await onCreateCharge({
-        customerId: selectedCustomer?.customerId ?? 'walkin',
-        clientName: detail?.name ?? selectedCustomer?.name ?? 'Cliente mostrador',
+        customerId: selectedCustomer.customerId,
+        clientName: detail?.name ?? selectedCustomer.name,
         clientPhone: detail?.phone,
         clientEmail: detail?.email,
         concept: concept.trim(),
@@ -281,9 +307,7 @@ export function QuickChargeHome({
           <div className="v2-terminal-fields">
             <div className="form-field">
               <div className="v2-field-label-row">
-                <label htmlFor={`${baseId}-recipient`}>
-                  {requiresClient ? 'Cliente (requerido para Push)' : 'Cliente o grupo (opcional)'}
-                </label>
+                <label htmlFor={`${baseId}-recipient`}>Cliente o grupo</label>
                 <button type="button" className="v2-inline-action" onClick={onOpenQuickAddClient}>
                   + Nuevo cliente
                 </button>
@@ -294,7 +318,7 @@ export function QuickChargeHome({
                 onChange={(event) => handleRecipientChange(event.target.value)}
                 disabled={busy}
               >
-                <option value="walkin">Sin cliente · Cobro presencial rápido</option>
+                {!effectiveRecipient && <option value="">Elige un cliente guardado</option>}
                 {customers.length > 0 && (
                   <optgroup label="Clientes registrados">
                     {customers.map((row) => {
@@ -465,6 +489,8 @@ export function QuickChargeHome({
             </span>
           </button>
         </div>
+
+        <TrendChart trend={trend} />
 
         <article className="v2-next-schedule-card">
           <div className="v2-next-schedule-head">
