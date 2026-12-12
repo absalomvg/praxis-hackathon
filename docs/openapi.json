@@ -1613,7 +1613,7 @@
           "dashboard"
         ],
         "summary": "Collected vs. charged over time (chart)",
-        "description": "Series for the main chart. Without `granularity`: `day` up to 31 days, `week` up to 182, `month` beyond.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Series for the main chart. Without `granularity`: `day` up to 31 days, `week` up to 182, `month` beyond. Issued sums charge amounts by the day they were created. Collected sums payment-event amounts by the day they were recorded. Zero buckets stay in the series.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2634,7 +2634,7 @@
           "dashboard"
         ],
         "summary": "Live dashboard updates (Server-Sent Events)",
-        "description": "Keeps the connection open and emits `dashboard.activity` with an `ActivityItem` as `data` each time something happens. On `payment_received`: show the PAGADO stamp and refetch `summary`, `trend` and the affected customer. The SSE `id` is the item id, so `Last-Event-ID` resumes after reconnecting. A heartbeat comment is sent every 15 s. If the stream is unavailable, poll `listDashboardActivity`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Keeps the connection open and emits `dashboard.activity` with an `ActivityItem` as `data` each time something happens. On `payment_received`: show the PAGADO stamp when the payment covers the balance and refetch `summary`, `trend` and the activity list. The SSE `id` is the item id, so `Last-Event-ID` resumes after reconnecting. A heartbeat comment is sent every 15 s. If the stream is unavailable, poll `listDashboardActivity`.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2680,10 +2680,179 @@
           }
         }
       }
+    },
+    "/api/contractors/{contractorId}/groups": {
+      "get": {
+        "operationId": "listGroups",
+        "tags": ["groups"],
+        "summary": "Groups of clients that share a rate",
+        "responses": {
+          "200": {
+            "description": "Newest first",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ClientGroup" } } } }
+          },
+          "404": { "description": "Contractor not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      },
+      "post": {
+        "operationId": "createGroup",
+        "tags": ["groups"],
+        "summary": "Create a group of active clients",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientGroupWrite" } } } },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientGroup" } } } },
+          "422": { "description": "Invalid group or inactive member", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/contractors/{contractorId}/groups/{groupId}": {
+      "patch": {
+        "operationId": "updateGroup",
+        "tags": ["groups"],
+        "summary": "Replace a group's rate and members",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientGroupWrite" } } } },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ClientGroup" } } } },
+          "404": { "description": "Group not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      },
+      "delete": {
+        "operationId": "deleteGroup",
+        "tags": ["groups"],
+        "summary": "Delete a group and the schedules aimed at it",
+        "responses": {
+          "204": { "description": "Deleted" },
+          "404": { "description": "Group not found", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/contractors/{contractorId}/schedules": {
+      "get": {
+        "operationId": "listSchedules",
+        "tags": ["groups"],
+        "summary": "Scheduled charges. memberCount and targetName are derived",
+        "responses": {
+          "200": { "description": "Newest first", "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/ScheduledCharge" } } } } }
+        }
+      },
+      "post": {
+        "operationId": "createSchedule",
+        "tags": ["groups"],
+        "summary": "Store a schedule. It does not create charges until run",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledChargeWrite" } } } },
+        "responses": {
+          "201": { "description": "Created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCharge" } } } },
+          "422": { "description": "Invalid schedule", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/contractors/{contractorId}/schedules/{scheduleId}/pause": {
+      "post": {
+        "operationId": "pauseSchedule",
+        "tags": ["groups"],
+        "summary": "Pause a schedule",
+        "responses": { "200": { "description": "Paused", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCharge" } } } } }
+      }
+    },
+    "/api/contractors/{contractorId}/schedules/{scheduleId}/resume": {
+      "post": {
+        "operationId": "resumeSchedule",
+        "tags": ["groups"],
+        "summary": "Resume a schedule",
+        "responses": { "200": { "description": "Active", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCharge" } } } } }
+      }
+    },
+    "/api/contractors/{contractorId}/schedules/{scheduleId}/run": {
+      "post": {
+        "operationId": "runSchedule",
+        "tags": ["groups"],
+        "summary": "Create one charge per active member and advance nextRunDate",
+        "description": "PAYMENT_LINK_WA creates a PAYMENT_LINK charge. The reminder stays on POST /api/payments/{id}/remind.",
+        "responses": {
+          "200": { "description": "Schedule after the run", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCharge" } } } },
+          "422": { "description": "Paused, or no active member remains", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "502": { "description": "Pey did not create the charge", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
+    "/api/contractors/{contractorId}/schedules/{scheduleId}": {
+      "delete": {
+        "operationId": "deleteSchedule",
+        "tags": ["groups"],
+        "summary": "Delete a scheduled charge",
+        "responses": { "204": { "description": "Deleted" } }
+      }
     }
   },
   "components": {
     "schemas": {
+      "ClientGroup": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["groupId", "name", "description", "defaultConcept", "unitAmountCents", "memberIds", "createdAt"],
+        "properties": {
+          "groupId": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "defaultConcept": { "type": "string" },
+          "unitAmountCents": { "type": "integer" },
+          "memberIds": { "type": "array", "items": { "type": "string" } },
+          "defaultFrequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly", "bimonthly"] },
+          "createdAt": { "type": "string" }
+        }
+      },
+      "ClientGroupWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "description", "defaultConcept", "unitAmountCents", "memberIds"],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "defaultConcept": { "type": "string", "maxLength": 40 },
+          "unitAmountCents": { "type": "integer", "minimum": 1 },
+          "memberIds": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+          "defaultFrequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly", "bimonthly"] }
+        }
+      },
+      "ScheduledCharge": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scheduleId", "title", "targetType", "targetId", "targetName", "memberCount", "concept", "unitAmountCents", "totalAmountCents", "frequency", "nextRunDate", "runTime", "channel", "active", "createdAt"],
+        "properties": {
+          "scheduleId": { "type": "string" },
+          "title": { "type": "string" },
+          "targetType": { "type": "string", "enum": ["client", "group"] },
+          "targetId": { "type": "string" },
+          "targetName": { "type": "string" },
+          "memberCount": { "type": "integer" },
+          "concept": { "type": "string" },
+          "unitAmountCents": { "type": "integer" },
+          "totalAmountCents": { "type": "integer" },
+          "frequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly", "bimonthly"] },
+          "nextRunDate": { "type": "string", "format": "date" },
+          "runTime": { "type": "string" },
+          "channel": { "type": "string", "enum": ["PAYMENT_LINK_WA", "CODI_PUSH", "PAYMENT_LINK"] },
+          "active": { "type": "boolean" },
+          "lastRunAt": { "type": "string" },
+          "createdAt": { "type": "string" }
+        }
+      },
+      "ScheduledChargeWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "targetType", "targetId", "concept", "unitAmountCents", "frequency", "nextRunDate", "runTime", "channel"],
+        "properties": {
+          "title": { "type": "string" },
+          "targetType": { "type": "string", "enum": ["client", "group"] },
+          "targetId": { "type": "string" },
+          "concept": { "type": "string", "maxLength": 40 },
+          "unitAmountCents": { "type": "integer", "minimum": 1 },
+          "frequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly", "bimonthly"] },
+          "nextRunDate": { "type": "string", "format": "date" },
+          "runTime": { "type": "string" },
+          "channel": { "type": "string", "enum": ["PAYMENT_LINK_WA", "CODI_PUSH", "PAYMENT_LINK"] }
+        }
+      },
       "VendorClient": {
         "type": "object",
         "additionalProperties": false,
