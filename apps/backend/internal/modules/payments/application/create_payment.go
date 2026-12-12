@@ -85,6 +85,9 @@ func (act *CreatePayment) resolveClient(payment domain.Payment) (domain.Client, 
 		if !found {
 			return domain.Client{}, map[string]string{domain.ClientIDField(): domain.ClientMissingMessage()}, nil
 		}
+		if client.Archived {
+			return domain.Client{}, map[string]string{domain.ClientIDField(): domain.ClientArchivedMessage()}, nil
+		}
 		return client, nil, nil
 	}
 	clients, err := act.clients.List(payment.VendorID)

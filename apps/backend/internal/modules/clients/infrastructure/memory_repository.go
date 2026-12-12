@@ -55,6 +55,7 @@ func (repository *MemoryRepository) Update(client domain.Client) (domain.Client,
 		return domain.Client{}, domain.ErrPhoneTaken
 	}
 	client.CreatedAt = current.CreatedAt
+	client.ArchivedAt = current.ArchivedAt
 	client.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	repository.records[client.ID] = client
 	return client, nil
@@ -112,4 +113,18 @@ func (repository *MemoryRepository) DeleteByVendor(vendorID string) error {
 		}
 	}
 	return nil
+}
+
+// SetArchived guarda archivedAt ("" = activo).
+func (repository *MemoryRepository) SetArchived(vendorID, clientID, archivedAt string) (domain.Client, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	client, found := repository.records[clientID]
+	if !found || client.VendorID != vendorID {
+		return domain.Client{}, domain.ErrClientNotFound
+	}
+	client.ArchivedAt = archivedAt
+	client.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	repository.records[clientID] = client
+	return client, nil
 }

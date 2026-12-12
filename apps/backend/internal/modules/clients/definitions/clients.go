@@ -34,6 +34,7 @@ const (
 	MessageOneObject       = "Envía un único objeto JSON."
 	MessageContentType     = "Usa Content-Type application/json."
 	MessageTooLarge        = "El cuerpo de la solicitud es demasiado grande."
+	MessageListStatus      = "Usa status=active, archived o all."
 )
 
 const (
@@ -45,6 +46,14 @@ const (
 	// OnboardingPhoneMin/MaxDigits validan el primer cliente capturado en el alta.
 	OnboardingPhoneMinDigits = 7
 	OnboardingPhoneMaxDigits = 15
+)
+
+// Filtros de GET .../clients?status=. Activo = no archivado.
+const (
+	QueryStatus    = "status"
+	StatusActive   = "active"
+	StatusArchived = "archived"
+	StatusAll      = "all"
 )
 
 var RFCPattern = regexp.MustCompile(`^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$`)

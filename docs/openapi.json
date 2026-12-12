@@ -933,7 +933,7 @@
             }
           },
           "422": {
-            "description": "Field validation failed, the client is unknown, the bank account cannot receive CoDi yet, or payment links are unavailable because the server has no HTTPS return URLs (error on `method`)",
+            "description": "Field validation failed, the client is unknown or archived, the bank account cannot receive CoDi yet, or payment links are unavailable because the server has no HTTPS return URLs (error on `method`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1045,11 +1045,18 @@
             "in": "path",
             "required": true,
             "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`active` (default) hides archived clients; `archived` returns only them; `all` returns both.",
+            "schema": { "type": "string", "enum": ["active", "archived", "all"], "default": "active" }
           }
         ],
         "responses": {
           "200": {
-            "description": "Clients of that vendor. Balances are not included.",
+            "description": "Clients of that vendor matching `status`. Balances are not included.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1058,6 +1065,10 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Unknown `status` value",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
           },
           "404": {
             "description": "Vendor was not found",
@@ -1160,6 +1171,60 @@
           }
         },
         "tags": ["clients"]
+      }
+    },
+    "/api/contractors/{contractorId}/clients/{clientId}/archive": {
+      "post": {
+        "operationId": "archiveVendorClient",
+        "summary": "Archive a client (mark inactive)",
+        "description": "Archived clients are hidden from the default list and cannot receive new charges (POST /api/payments answers 422 on `clientId`). Their history and phone stay reserved. Idempotent: archiving again keeps the original `archivedAt`.",
+        "parameters": [
+          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client after the change",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VendorClient" } } }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          },
+          "404": {
+            "description": "Vendor or client was not found, or belongs to another account",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          }
+        },
+        "tags": ["clients"],
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
+    "/api/contractors/{contractorId}/clients/{clientId}/unarchive": {
+      "post": {
+        "operationId": "unarchiveVendorClient",
+        "summary": "Restore an archived client",
+        "description": "Makes the client active again. Idempotent.",
+        "parameters": [
+          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client after the change",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VendorClient" } } }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          },
+          "404": {
+            "description": "Vendor or client was not found, or belongs to another account",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          }
+        },
+        "tags": ["clients"],
+        "security": [{ "cookieAuth": [] }]
       }
     },
     "/api/contractors/{contractorId}/dashboard/profile": {
@@ -2521,7 +2586,7 @@
       "VendorClient": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["clientId", "vendorId", "entityType", "name", "phone", "email", "createdAt", "updatedAt"],
+        "required": ["clientId", "vendorId", "entityType", "name", "phone", "email", "createdAt", "updatedAt", "archived"],
         "properties": {
           "clientId": { "type": "string" },
           "vendorId": { "type": "string" },
@@ -2536,7 +2601,9 @@
           "taxRegime": { "type": "string" },
           "fiscalAddress": { "type": "string" },
           "createdAt": { "type": "string" },
-          "updatedAt": { "type": "string" }
+          "updatedAt": { "type": "string" },
+          "archived": { "type": "boolean", "description": "Inactive client: hidden by default and cannot receive new charges." },
+          "archivedAt": { "type": "string", "description": "When it was archived; omitted for active clients." }
         }
       },
       "VendorClientWrite": {

@@ -62,3 +62,27 @@ func TestFirstClientPhoneUsesTheOnboardingRuleAndMessage(t *testing.T) {
 		t.Fatalf("dashboard keeps the 10-digit rule: %v", fieldErrors)
 	}
 }
+
+func TestListStatusFilter(t *testing.T) {
+	active := Client{ID: "a"}
+	archived := Client{ID: "b", ArchivedAt: "2026-12-01T00:00:00Z"}
+	all := []Client{active, archived}
+	for raw, want := range map[string][]string{"": {"a"}, "active": {"a"}, "archived": {"b"}, "all": {"a", "b"}} {
+		status, ok := ParseListStatus(raw)
+		if !ok {
+			t.Fatalf("%q rejected", raw)
+		}
+		got := status.Filter(all)
+		if len(got) != len(want) {
+			t.Fatalf("%q: %+v", raw, got)
+		}
+		for i := range want {
+			if got[i].ID != want[i] {
+				t.Fatalf("%q: %+v", raw, got)
+			}
+		}
+	}
+	if _, ok := ParseListStatus("deleted"); ok {
+		t.Fatal("unknown status accepted")
+	}
+}

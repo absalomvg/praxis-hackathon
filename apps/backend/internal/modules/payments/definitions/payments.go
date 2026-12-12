@@ -27,6 +27,7 @@ const (
 	MessageAccount            = "La cuenta todavía no puede recibir CoDi."
 	MessageVendorMissing      = "No se encontró el vendedor."
 	MessagePaymentMissing     = "No se encontró el cobro."
+	MessageClientArchived     = "Este cliente está archivado. Restáuralo para cobrarle."
 	MessageWebhookRead        = "No fue posible leer la notificación."
 	MessageWebhookSignature   = "Firma de webhook inválida."
 	MessageWebhookStale       = "La notificación está fuera de la ventana de tiempo permitida."

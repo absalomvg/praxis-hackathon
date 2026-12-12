@@ -324,6 +324,7 @@ func WebhookSignatureMessage() string   { return definitions.MessageWebhookSigna
 func WebhookStaleMessage() string       { return definitions.MessageWebhookStale }
 func WebhookUnavailableMessage() string { return definitions.MessageWebhookUnavailable }
 
+func ClientArchivedMessage() string { return definitions.MessageClientArchived }
 func VendorMissingMessage() string  { return definitions.MessageVendorMissing }
 func PaymentMissingMessage() string { return definitions.MessagePaymentMissing }
 func LinksMessage() string          { return definitions.MessageLinks }

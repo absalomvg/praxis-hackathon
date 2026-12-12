@@ -14,6 +14,8 @@ type Client struct {
 	Name  string
 	Phone string
 	Email string
+	// Archived: el cliente está inactivo y no recibe cobros nuevos.
+	Archived bool
 }
 
 // VendorSource lee la cuenta del alta. No la modifica y no lee clientes.

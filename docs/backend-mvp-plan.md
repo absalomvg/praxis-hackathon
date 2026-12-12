@@ -27,8 +27,8 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 - [x] **0.2** Migraciones versionadas en `internal/platform/database` (tabla `schema_migrations` por módulo) para agregar columnas sin `ALTER` ad hoc.
 
 ### Fase 1 · Clientes (`clients`)
-- [ ] **1.1** `archived` + `POST .../clients/{id}/archive` y `/unarchive`; las listas excluyen archivados por defecto.
-- [ ] **1.2** Lectura pública `Active(vendorID)` para el dashboard y para el límite del plan.
+- [x] **1.1** `archived` + `POST .../clients/{id}/archive` y `/unarchive`; las listas excluyen archivados por defecto.
+- [x] **1.2** `clients.Directory.List` devuelve solo activos (lo usan cobros y el límite del plan); `Find` incluye `Archived`. Los cobros nuevos a un cliente archivado responden 422.
 
 ### Fase 2 · Ciclo de vida del cobro (`payments`) — núcleo del MVP
 - [ ] **2.1** Modelo: cobro (`status`, `version`, `paid_method`, `paid_at`, `cancelled_at`, `updated_at`, `last_reminder_at`) + tabla `payment_attempts` (método, `pey_id`, link/QR, `expires_at`, estado). Migrar los cobros existentes a cobro + 1 intento.

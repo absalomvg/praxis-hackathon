@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"time"
 )
 
 // Handler publica el directorio de clientes de un vendedor.
@@ -27,7 +28,15 @@ func writeJSON(writer http.ResponseWriter, status int, payload any) {
 }
 
 func (handler *Handler) List(writer http.ResponseWriter, request *http.Request) {
-	clients, err := handler.service.List(request.PathValue("contractorId"))
+	status, ok := domain.ParseListStatus(request.URL.Query().Get(domain.ListStatusField()))
+	if !ok {
+		writeJSON(writer, http.StatusBadRequest, map[string]any{
+			"message": domain.ListStatusMessage(),
+			"errors":  map[string]string{domain.ListStatusField(): domain.ListStatusMessage()},
+		})
+		return
+	}
+	clients, err := handler.service.List(request.PathValue("contractorId"), status)
 	if errors.Is(err, domain.ErrVendorNotFound) {
 		writeJSON(writer, http.StatusNotFound, map[string]string{"message": domain.VendorMissingMessage()})
 		return
@@ -122,4 +131,17 @@ func readInput(writer http.ResponseWriter, request *http.Request) (domain.Input,
 		return domain.Input{}, false
 	}
 	return input, true
+}
+
+// Archive marca al cliente como inactivo: deja de aparecer en la lista por defecto y no
+// recibe cobros nuevos. Su historial y su teléfono se conservan.
+func (handler *Handler) Archive(writer http.ResponseWriter, request *http.Request) {
+	client, err := handler.service.Archive(request.PathValue("contractorId"), request.PathValue("clientId"), time.Now())
+	writeClient(writer, http.StatusOK, client, nil, err)
+}
+
+// Unarchive vuelve a activar al cliente.
+func (handler *Handler) Unarchive(writer http.ResponseWriter, request *http.Request) {
+	client, err := handler.service.Unarchive(request.PathValue("contractorId"), request.PathValue("clientId"))
+	writeClient(writer, http.StatusOK, client, nil, err)
 }

@@ -169,6 +169,8 @@ type View struct {
 	FiscalAddress string `json:"fiscalAddress,omitempty"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
+	Archived      bool   `json:"archived"`
+	ArchivedAt    string `json:"archivedAt,omitempty"`
 }
 
 // Present proyecta el cliente guardado.
@@ -179,8 +181,44 @@ func Present(client Client) View {
 		LegalName: client.LegalName, TradeName: client.TradeName, RFC: client.RFC,
 		Activity: client.Activity, TaxRegime: client.TaxRegime, FiscalAddress: client.FiscalAddress,
 		CreatedAt: client.CreatedAt, UpdatedAt: client.UpdatedAt,
+		Archived: client.Archived(), ArchivedAt: client.ArchivedAt,
 	}
 }
+
+// ListStatus es el filtro de la lista de clientes.
+type ListStatus string
+
+// ParseListStatus lee ?status=; vacío equivale a solo activos.
+func ParseListStatus(raw string) (ListStatus, bool) {
+	switch raw {
+	case "", definitions.StatusActive:
+		return ListStatus(definitions.StatusActive), true
+	case definitions.StatusArchived, definitions.StatusAll:
+		return ListStatus(raw), true
+	default:
+		return "", false
+	}
+}
+
+// Filter deja los clientes que corresponden al filtro.
+func (status ListStatus) Filter(clients []Client) []Client {
+	kept := make([]Client, 0, len(clients))
+	for _, client := range clients {
+		switch {
+		case string(status) == definitions.StatusAll,
+			string(status) == definitions.StatusArchived && client.Archived(),
+			string(status) == definitions.StatusActive && !client.Archived():
+			kept = append(kept, client)
+		}
+	}
+	return kept
+}
+
+// ActiveOnly es el filtro de los consumidores internos (cobros, plan).
+func ActiveOnly() ListStatus { return ListStatus(definitions.StatusActive) }
+
+func ListStatusMessage() string { return definitions.MessageListStatus }
+func ListStatusField() string   { return definitions.QueryStatus }
 
 func VendorMissingMessage() string { return definitions.MessageVendorMissing }
 func ClientMissingMessage() string { return definitions.MessageClientMissing }

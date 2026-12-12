@@ -3,6 +3,7 @@ package application
 import (
 	"contractors-platform/backend/internal/modules/clients/domain"
 	"errors"
+	"time"
 )
 
 // Service guarda y lee los clientes de un vendedor.
@@ -78,12 +79,49 @@ func (service *Service) Update(vendorID, clientID string, input domain.Input) (d
 	return saved, nil, nil
 }
 
-// List devuelve los clientes del vendedor, del más antiguo al más nuevo.
-func (service *Service) List(vendorID string) ([]domain.Client, error) {
+// List devuelve los clientes del vendedor que pasan el filtro, del más antiguo al más nuevo.
+func (service *Service) List(vendorID string, status domain.ListStatus) ([]domain.Client, error) {
 	if err := service.knownVendor(vendorID); err != nil {
 		return nil, err
 	}
-	return service.repository.List(vendorID)
+	clients, err := service.repository.List(vendorID)
+	if err != nil {
+		return nil, err
+	}
+	return status.Filter(clients), nil
+}
+
+// Archive marca al cliente como inactivo. Si ya estaba archivado conserva la fecha original.
+func (service *Service) Archive(vendorID, clientID string, now time.Time) (domain.Client, error) {
+	return service.setArchived(vendorID, clientID, func(current domain.Client) string {
+		if current.Archived() {
+			return current.ArchivedAt
+		}
+		return now.UTC().Format(time.RFC3339Nano)
+	})
+}
+
+// Unarchive vuelve a activar al cliente.
+func (service *Service) Unarchive(vendorID, clientID string) (domain.Client, error) {
+	return service.setArchived(vendorID, clientID, func(domain.Client) string { return "" })
+}
+
+func (service *Service) setArchived(vendorID, clientID string, archivedAt func(domain.Client) string) (domain.Client, error) {
+	if err := service.knownVendor(vendorID); err != nil {
+		return domain.Client{}, err
+	}
+	current, found, err := service.repository.Find(vendorID, clientID)
+	if err != nil {
+		return domain.Client{}, err
+	}
+	if !found {
+		return domain.Client{}, domain.ErrClientNotFound
+	}
+	value := archivedAt(current)
+	if value == current.ArchivedAt {
+		return current, nil
+	}
+	return service.repository.SetArchived(vendorID, clientID, value)
 }
 
 // Find devuelve un cliente si pertenece a ese vendedor.

@@ -76,6 +76,11 @@ func clientMigrations() []database.Migration {
 				return err
 			},
 		},
+		{
+			Version:    2,
+			Name:       "archived_at",
+			Statements: []string{`ALTER TABLE clients ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''`},
+		},
 	}
 }
 
@@ -164,6 +169,7 @@ func (repository *SQLiteRepository) Update(client domain.Client) (domain.Client,
 		return domain.Client{}, domain.ErrPhoneTaken
 	}
 	client.CreatedAt = current.CreatedAt
+	client.ArchivedAt = current.ArchivedAt
 	client.UpdatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	result, err := repository.db.Exec(`UPDATE clients SET entity_type = ?, name = ?, phone = ?, email = ?, legal_name = ?, trade_name = ?, rfc = ?, activity = ?, tax_regime = ?, fiscal_address = ?, phone_key = ?, updated_at = ? WHERE id = ? AND vendor_id = ?`,
 		client.EntityType, client.Name, client.Phone, client.Email, client.LegalName, client.TradeName, client.RFC, client.Activity, client.TaxRegime, client.FiscalAddress, client.PhoneKey, client.UpdatedAt, client.ID, client.VendorID)
@@ -182,7 +188,7 @@ func (repository *SQLiteRepository) Update(client domain.Client) (domain.Client,
 
 // List devuelve los clientes del vendedor, del más antiguo al más nuevo.
 func (repository *SQLiteRepository) List(vendorID string) ([]domain.Client, error) {
-	rows, err := repository.db.Query(`SELECT id, vendor_id, entity_type, name, phone, email, legal_name, trade_name, rfc, activity, tax_regime, fiscal_address, phone_key, created_at, updated_at FROM clients WHERE vendor_id = ? ORDER BY created_at, id`, vendorID)
+	rows, err := repository.db.Query(`SELECT id, vendor_id, entity_type, name, phone, email, legal_name, trade_name, rfc, activity, tax_regime, fiscal_address, phone_key, created_at, updated_at, archived_at FROM clients WHERE vendor_id = ? ORDER BY created_at, id`, vendorID)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +206,7 @@ func (repository *SQLiteRepository) List(vendorID string) ([]domain.Client, erro
 
 // Find busca un cliente de ese vendedor.
 func (repository *SQLiteRepository) Find(vendorID, clientID string) (domain.Client, bool, error) {
-	row := repository.db.QueryRow(`SELECT id, vendor_id, entity_type, name, phone, email, legal_name, trade_name, rfc, activity, tax_regime, fiscal_address, phone_key, created_at, updated_at FROM clients WHERE vendor_id = ? AND id = ?`, vendorID, clientID)
+	row := repository.db.QueryRow(`SELECT id, vendor_id, entity_type, name, phone, email, legal_name, trade_name, rfc, activity, tax_regime, fiscal_address, phone_key, created_at, updated_at, archived_at FROM clients WHERE vendor_id = ? AND id = ?`, vendorID, clientID)
 	client, err := scanClient(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Client{}, false, nil
@@ -219,7 +225,7 @@ func scanClient(row scanner) (domain.Client, error) {
 	var client domain.Client
 	err := row.Scan(&client.ID, &client.VendorID, &client.EntityType, &client.Name, &client.Phone, &client.Email,
 		&client.LegalName, &client.TradeName, &client.RFC, &client.Activity, &client.TaxRegime, &client.FiscalAddress,
-		&client.PhoneKey, &client.CreatedAt, &client.UpdatedAt)
+		&client.PhoneKey, &client.CreatedAt, &client.UpdatedAt, &client.ArchivedAt)
 	return client, err
 }
 
@@ -242,4 +248,27 @@ func (repository *SQLiteRepository) phoneTaken(vendorID, phoneKey, exceptID stri
 func (repository *SQLiteRepository) DeleteByVendor(vendorID string) error {
 	_, err := repository.db.Exec(`DELETE FROM clients WHERE vendor_id = ?`, vendorID)
 	return err
+}
+
+// SetArchived guarda archivedAt ("" = activo).
+func (repository *SQLiteRepository) SetArchived(vendorID, clientID, archivedAt string) (domain.Client, error) {
+	updatedAt := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := repository.db.Exec(`UPDATE clients SET archived_at = ?, updated_at = ? WHERE id = ? AND vendor_id = ?`,
+		archivedAt, updatedAt, clientID, vendorID)
+	if err != nil {
+		return domain.Client{}, err
+	}
+	if rows, err := result.RowsAffected(); err != nil {
+		return domain.Client{}, err
+	} else if rows == 0 {
+		return domain.Client{}, domain.ErrClientNotFound
+	}
+	client, found, err := repository.Find(vendorID, clientID)
+	if err != nil {
+		return domain.Client{}, err
+	}
+	if !found {
+		return domain.Client{}, domain.ErrClientNotFound
+	}
+	return client, nil
 }

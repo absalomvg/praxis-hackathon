@@ -227,5 +227,5 @@ func (adapter paymentsClients) List(vendorID string) ([]paymentsdomain.Client, e
 }
 
 func paymentClient(record clients.Record) paymentsdomain.Client {
-	return paymentsdomain.Client{ID: record.ID, Name: record.Name, Phone: record.Phone, Email: record.Email}
+	return paymentsdomain.Client{ID: record.ID, Name: record.Name, Phone: record.Phone, Email: record.Email, Archived: record.Archived}
 }
