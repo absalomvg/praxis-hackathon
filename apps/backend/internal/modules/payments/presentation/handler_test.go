@@ -17,7 +17,7 @@ import (
 
 func mount(repository *infrastructure.MemoryRepository, vendors *infrastructure.MemoryVendors, clients fakeClients, collector *scriptedCollector, links domain.Links) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/payments", New(application.NewCreatePayment(repository, vendors, clients, collector, links)).Create)
+	mux.HandleFunc("POST /api/payments", New(application.NewCreatePayment(repository, vendors, clients, collector, links, nil)).Create)
 	return mux
 }
 
@@ -203,7 +203,7 @@ func TestPushReturnsCreatedWithoutALink(t *testing.T) {
 		t.Fatalf("pey body: %s", collector.body)
 	}
 	stored := repository.Stored()
-	if len(stored) != 1 || stored[0].PeyID != "txn-1" || stored[0].ClientID != "client-1" || stored[0].ClientPhone != "+52 555 123 4567" {
+	if len(stored) != 1 || stored[0].Attempt.PeyID != "txn-1" || stored[0].ClientID != "client-1" || stored[0].ClientPhone != "+52 555 123 4567" {
 		t.Fatalf("stored: %+v", stored)
 	}
 }

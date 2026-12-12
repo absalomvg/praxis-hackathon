@@ -156,30 +156,5 @@ const (
 	ChargeFieldTags        ChargeField = "tags"
 )
 
-// EditableFields lists, per status, the fields the business may change.
-// Billing fields only while pending; organization fields always.
-var EditableFields = map[ChargeStatus][]ChargeField{
-	ChargeStatusPending:   {ChargeFieldConcept, ChargeFieldDueDate, ChargeFieldAmountCents, ChargeFieldNote, ChargeFieldTags},
-	ChargeStatusPaid:      {ChargeFieldNote, ChargeFieldTags},
-	ChargeStatusCancelled: {ChargeFieldNote, ChargeFieldTags},
-}
-
-// CanEdit reports whether field may change while the charge is in status.
-func CanEdit(status ChargeStatus, field ChargeField) bool {
-	for _, editable := range EditableFields[status] {
-		if editable == field {
-			return true
-		}
-	}
-	return false
-}
-
-// Limits of the editable fields.
-const (
-	MinAmountCents   int64 = 1
-	MaxAmountCents   int64 = 100_000_000
-	ConceptMaxLength       = 40
-	NoteMaxLength          = 500
-	MaxTagsPerCharge       = 10
-	TagMaxLength           = 30
-)
+// The rules for which fields are editable, and their limits, belong to the payments module:
+// each Charge carries its EditableFields, and commands answer with field errors.

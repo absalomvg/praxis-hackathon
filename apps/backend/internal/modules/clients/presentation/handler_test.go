@@ -18,7 +18,7 @@ func mount() http.Handler {
 	vendors.Allow("vendor-1")
 	vendors.Allow("vendor-2")
 	mux := http.NewServeMux()
-	handler := New(application.NewService(repository, vendors))
+	handler := New(application.NewService(repository, vendors, nil))
 	mux.HandleFunc("GET /api/contractors/{contractorId}/clients", handler.List)
 	mux.HandleFunc("POST /api/contractors/{contractorId}/clients", handler.Create)
 	mux.HandleFunc("GET /api/contractors/{contractorId}/clients/{clientId}", handler.Find)

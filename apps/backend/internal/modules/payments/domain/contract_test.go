@@ -4,10 +4,20 @@ import (
 	"contractors-platform/backend/internal/modules/payments/definitions"
 	"encoding/json"
 	"testing"
+	"time"
 )
 
+func encodeReady(method string, links Links) (string, []byte, bool) {
+	payment := readyPayment(method)
+	return Encode(payment, payment.Attempt, links)
+}
+
+// testNow es el reloj fijo de las pruebas del dominio.
+var testNow = time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+
+// readyPayment arma un cobro válido con su primer intento sin respuesta de Pey todavía.
 func readyPayment(method string) Payment {
-	payment, errors := Build(Request{
+	payment, method, errors := Build(Request{
 		VendorID:    "vendor-1",
 		ClientName:  "Luis",
 		ClientPhone: "5551234567",
@@ -20,12 +30,12 @@ func readyPayment(method string) Payment {
 		panic(errors)
 	}
 	payment.ID = "pay-1"
-	payment.BankAccountID = "bank-vendor-1"
+	payment.Attempt = NewAttempt(payment.ID, method, "bank-vendor-1", testNow)
 	return payment
 }
 
 func TestEncodeQRCarriesThatVendorsBankID(t *testing.T) {
-	path, payload, ok := Encode(readyPayment(definitions.MethodCodiQR), Links{})
+	path, payload, ok := encodeReady(definitions.MethodCodiQR, Links{})
 	if !ok || path != definitions.PeyPathCodiQR {
 		t.Fatalf("encode: ok=%v path=%s", ok, path)
 	}
@@ -47,7 +57,7 @@ func TestEncodeQRCarriesThatVendorsBankID(t *testing.T) {
 
 func TestEncodeLinkOmitsBankID(t *testing.T) {
 	links := Links{Success: "https://example.com/ok", Back: "https://example.com/back"}
-	path, payload, ok := Encode(readyPayment(definitions.MethodPaymentLink), links)
+	path, payload, ok := encodeReady(definitions.MethodPaymentLink, links)
 	if !ok || path != definitions.PeyPathPaymentLink {
 		t.Fatalf("encode: ok=%v path=%s", ok, path)
 	}
@@ -64,10 +74,10 @@ func TestEncodeLinkOmitsBankID(t *testing.T) {
 }
 
 func TestEncodeLinkRequiresHTTPS(t *testing.T) {
-	if _, _, ok := Encode(readyPayment(definitions.MethodPaymentLink), Links{Success: "http://example.com/ok", Back: "https://example.com/back"}); ok {
+	if _, _, ok := encodeReady(definitions.MethodPaymentLink, Links{Success: "http://example.com/ok", Back: "https://example.com/back"}); ok {
 		t.Fatal("accepted a non-https success url")
 	}
-	if _, payload, ok := Encode(readyPayment(definitions.MethodCodiQR), Links{}); !ok || len(payload) == 0 {
+	if _, payload, ok := encodeReady(definitions.MethodCodiQR, Links{}); !ok || len(payload) == 0 {
 		t.Fatal("qr does not need the link urls")
 	}
 }
@@ -87,8 +97,8 @@ func TestAccountMustBeActiveForEitherMethod(t *testing.T) {
 		}
 	}
 	payment := readyPayment(definitions.MethodCodiQR)
-	payment.BankAccountID = ""
-	if _, _, ok := Encode(payment, Links{}); ok {
+	payment.Attempt.BankAccountID = ""
+	if _, _, ok := Encode(payment, payment.Attempt, Links{}); ok {
 		t.Fatal("qr encoded without a bank id")
 	}
 }
@@ -127,8 +137,9 @@ func TestMatchClientAcceptsMexicanPhoneSuffix(t *testing.T) {
 }
 
 func TestPresentHidesBankID(t *testing.T) {
-	payment := Attach(readyPayment(definitions.MethodCodiQR), Result{PeyID: "pey-qr", QR: "QRDATA", Image: "img"})
-	view := Present(payment)
+	payment := readyPayment(definitions.MethodCodiQR)
+	payment.Attempt = AttachResult(payment.Attempt, Result{PeyID: "pey-qr", QR: "QRDATA", Image: "img"})
+	view := Present(payment, testNow)
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +157,7 @@ func TestPresentHidesBankID(t *testing.T) {
 func TestEncodePushUsesTheStoredPhoneAndBankID(t *testing.T) {
 	payment := readyPayment(definitions.MethodCodiPush)
 	payment.ClientPhone = "+52 555 123 4567"
-	path, payload, ok := Encode(payment, Links{})
+	path, payload, ok := Encode(payment, payment.Attempt, Links{})
 	if !ok || path != definitions.PeyPathCodiPush {
 		t.Fatalf("encode: ok=%v path=%s", ok, path)
 	}
@@ -161,10 +172,10 @@ func TestEncodePushUsesTheStoredPhoneAndBankID(t *testing.T) {
 		t.Fatalf("unexpected keys: %s", payload)
 	}
 	payment.ClientPhone = "12345"
-	if _, _, ok := Encode(payment, Links{}); ok {
+	if _, _, ok := Encode(payment, payment.Attempt, Links{}); ok {
 		t.Fatal("encoded a push without 10 digits")
 	}
-	over, errors := Build(Request{VendorID: "vendor-1", ClientName: "Luis", Concept: "Mensualidad", AmountCents: definitions.PushMaxCents + 1, Method: definitions.MethodCodiPush})
+	over, _, errors := Build(Request{VendorID: "vendor-1", ClientName: "Luis", Concept: "Mensualidad", AmountCents: definitions.PushMaxCents + 1, Method: definitions.MethodCodiPush})
 	if over.ID != "" || errors[definitions.FieldAmount] != definitions.MessagePushAmount {
 		t.Fatalf("amount: %+v %v", over, errors)
 	}
@@ -178,8 +189,9 @@ func TestDecodePushUsesTransactionID(t *testing.T) {
 	if _, ok := Decode(definitions.MethodCodiPush, []byte(`{"id":"pey-qr"}`)); ok {
 		t.Fatal("accepted a push response without transactionId")
 	}
-	payment := Attach(readyPayment(definitions.MethodCodiPush), result)
-	view := Present(payment)
+	payment := readyPayment(definitions.MethodCodiPush)
+	payment.Attempt = AttachResult(payment.Attempt, result)
+	view := Present(payment, testNow)
 	if view.CodiQRID != "" || view.PaymentLinkURL != "" || view.CodiQRString != "" {
 		t.Fatalf("present leaked a link or qr: %+v", view)
 	}
@@ -188,11 +200,11 @@ func TestDecodePushUsesTransactionID(t *testing.T) {
 func TestDirectPhoneReadyRejectsAShortStoredPhone(t *testing.T) {
 	payment := readyPayment(definitions.MethodCodiPush)
 	payment.ClientPhone = "+52 555 123 4567"
-	if errors := DirectPhoneReady(payment); len(errors) != 0 {
+	if errors := DirectPhoneReady(payment, payment.Attempt.Method); len(errors) != 0 {
 		t.Fatalf("ready phone rejected: %v", errors)
 	}
 	payment.ClientPhone = "555"
-	if errors := DirectPhoneReady(payment); errors[definitions.FieldClientPhone] != definitions.MessagePushPhone {
+	if errors := DirectPhoneReady(payment, payment.Attempt.Method); errors[definitions.FieldClientPhone] != definitions.MessagePushPhone {
 		t.Fatalf("short phone: %v", errors)
 	}
 }

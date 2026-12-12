@@ -14,6 +14,8 @@ type Client struct {
 	Name  string
 	Phone string
 	Email string
+	// Archived: el cliente está inactivo y no recibe cobros nuevos.
+	Archived bool
 }
 
 // VendorSource lee la cuenta del alta. No la modifica y no lee clientes.
@@ -30,12 +32,6 @@ type ClientDirectory interface {
 // Collector envía a Pey el cuerpo que el dominio ya armó.
 type Collector interface {
 	Collect(context.Context, string, []byte) ([]byte, error)
-}
-
-// Repository guarda el cobro después de que Pey respondió.
-type Repository interface {
-	Allocate() (string, error)
-	Save(Payment) (Payment, error)
 }
 
 // Links son las páginas HTTPS a las que Pey devuelve al pagador.
@@ -57,11 +53,11 @@ type Request struct {
 	Method      string `json:"method"`
 }
 
-// Payment es el cobro dirigido a la cuenta del vendedor.
+// Payment es el cobro: lo que el cliente le debe al vendedor. Sobrevive a sus intentos en
+// Pey (un QR vencido no cancela la deuda). Version crece con cada cambio.
 type Payment struct {
 	ID             string
 	VendorID       string
-	BankAccountID  string
 	ClientID       string
 	ClientName     string
 	ClientPhone    string
@@ -69,22 +65,41 @@ type Payment struct {
 	Concept        string
 	AmountCents    int64
 	DueDate        string
-	Method         string
 	Status         string
-	PeyID          string
-	PaymentLinkURL string
-	CodiQRString   string
-	CodiQRImage    string
+	Version        int
+	PaidMethod     string
+	PaidAt         string
+	CancelledAt    string
 	ReminderCount  int
+	LastReminderAt string
 	CreatedAt      string
-	SettledAt      string
+	UpdatedAt      string
+	// Attempt es el intento vigente en Pey (el más reciente).
+	Attempt Attempt
 }
 
-// PaymentLedger permite listar cobros del vendedor y conciliar pagos recibidos por webhook.
-type PaymentLedger interface {
+// Repository guarda los cobros con sus intentos y su bitácora. Cada escritura es atómica y
+// escribe su evento en la misma transacción (Create → charge_created, Settle → payment_received).
+type Repository interface {
+	// Allocate reserva el id del cobro antes de llamar a Pey.
+	Allocate() (string, error)
+	// Create guarda el cobro y su primer intento.
+	Create(Payment) (Payment, error)
+	// Find devuelve el cobro con su intento vigente.
+	Find(paymentID string) (Payment, bool, error)
+	// ListByVendor devuelve los cobros del vendedor, más recientes primero.
 	ListByVendor(vendorID string) ([]Payment, error)
-	SettleByReference(peyID, paymentID, settledAt string) (Payment, bool, error)
+	// SettleByReference marca pagados el intento que coincide (por id de Pey o id del cobro) y su cobro.
+	SettleByReference(peyID, paymentID, paidAt string) (Payment, bool, error)
+	// RecordWebhook registra webhook-id; true si ya se había procesado.
 	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
+	// Apply guarda un cambio y su evento solo si el cobro sigue en Change.ExpectedVersion
+	// (ErrVersionConflict si no). Con NewAttempt reemplaza los intentos activos.
+	Apply(Change) (Payment, error)
+	// EventsByVendor devuelve la bitácora del vendedor, más recientes primero, después de cursor.
+	EventsByVendor(vendorID string, after EventCursor, limit int) ([]Event, error)
+	// EventsByPayment devuelve la bitácora de un cobro, más recientes primero.
+	EventsByPayment(paymentID string) ([]Event, error)
 }
 
 // Result es el cobro que Pey aceptó.
@@ -93,4 +108,22 @@ type Result struct {
 	LinkURL string
 	QR      string
 	Image   string
+}
+
+// WebhookPolicy decide cómo se aceptan las notificaciones de Pey.
+// Con Secret se exige firma y timestamp vigente. Sin Secret, Required indica que Pey
+// está activo y por lo tanto ninguna notificación sin firma se acepta.
+type WebhookPolicy struct {
+	Secret   string
+	Required bool
+}
+
+// Accepting indica si, sin secreto, todavía se aceptan notificaciones (solo desarrollo local).
+func (policy WebhookPolicy) Accepting() bool {
+	return policy.Secret != "" || !policy.Required
+}
+
+// Signed indica si las notificaciones deben traer firma válida.
+func (policy WebhookPolicy) Signed() bool {
+	return policy.Secret != ""
 }

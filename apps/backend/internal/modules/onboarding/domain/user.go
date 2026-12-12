@@ -37,6 +37,8 @@ type User struct {
 	CLABE            string
 	CodiStatus       string
 	BankAccountID    string
+	// Plan guardado del negocio (free por defecto). El plan vigente lo decide PlanFor.
+	Plan string
 }
 
 // BankAccount es la cuenta que Pey devolvió para una CLABE.
@@ -66,4 +68,5 @@ type Repository interface {
 type ClientStore interface {
 	SaveFirst(vendorID string, customer Customer) error
 	First(vendorID string) (Customer, bool, error)
+	RemoveForVendor(vendorID string) error
 }

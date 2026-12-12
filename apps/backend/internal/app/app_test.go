@@ -22,6 +22,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -204,7 +205,10 @@ func TestCreateAndRetrieve(t *testing.T) {
 			}
 			var result map[string]any
 			_ = json.Unmarshal(response.Body.Bytes(), &result)
-			if result["id"] == "" || result["name"] != "Ana" || result["rfc"] != "AAA010101AAA" || result["clabe"] != "002010077777777771" {
+			if result["id"] == "" || result["name"] != "Ana" || result["rfc"] != "AAA010101AAA" || result["clabeLast4"] != "7771" {
+				t.Fatalf("unexpected record: %v", result)
+			}
+			if _, exposed := result["clabe"]; exposed {
 				t.Fatalf("unexpected record: %v", result)
 			}
 			if _, exists := result["taxRegime"]; exists != withTax {
@@ -289,8 +293,12 @@ func TestPeyAccountIsStoredAndHidden(t *testing.T) {
 	if response.Code != http.StatusCreated || pey.calls != 1 {
 		t.Fatalf("create: %d calls=%d %s", response.Code, pey.calls, response.Body)
 	}
-	if strings.Contains(response.Body.String(), "01BANK") || strings.Contains(response.Body.String(), "codiStatus") || strings.Contains(response.Body.String(), "PENDING") {
-		t.Fatalf("status leaked: %s", response.Body)
+	// The Pey bank id and the full CLABE stay private; the owner may see the activation status.
+	if strings.Contains(response.Body.String(), "01BANK") || strings.Contains(response.Body.String(), "002010077777777771") {
+		t.Fatalf("bank account leaked: %s", response.Body)
+	}
+	if !strings.Contains(response.Body.String(), `"codiStatus":"PENDING"`) || !strings.Contains(response.Body.String(), `"bankReady":false`) {
+		t.Fatalf("readiness missing: %s", response.Body)
 	}
 	var created struct {
 		ID string `json:"id"`
@@ -318,6 +326,137 @@ func TestPeyFailureKeepsSavedUser(t *testing.T) {
 	stored, found := h.onbRepo.Find(created.ID)
 	if !found || stored.BankAccountID != "" || stored.CodiStatus != domain.NotRegisteredStatus() {
 		t.Fatalf("stored: found=%v %+v", found, stored)
+	}
+}
+
+func TestRetryBankRegistrationAfterPeyFailure(t *testing.T) {
+	pey := &scriptedPey{err: errors.New("pey down")}
+	h := newHarness(accdomain.StrictPolicy(), pey)
+	cookie := signUpAndVerify(t, h, "retry@praxis.mx", "5512345678", "123456")
+
+	response := submit(h.handler, validInput(), cookie)
+	if response.Code != http.StatusCreated || pey.calls != 1 {
+		t.Fatalf("create: %d calls=%d %s", response.Code, pey.calls, response.Body)
+	}
+	var created struct {
+		ID         string `json:"id"`
+		CodiStatus string `json:"codiStatus"`
+		BankReady  bool   `json:"bankReady"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &created)
+	if created.CodiStatus != onbdefs.CodiNotRegistered || created.BankReady {
+		t.Fatalf("after failure: %+v", created)
+	}
+	path := "/api/onboarding/" + created.ID + "/bank-account/retry"
+
+	if unauth := doJSON(h.handler, http.MethodPost, path, nil, nil); unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without session, got %d", unauth.Code)
+	}
+	other := signUpAndVerify(t, h, "other@praxis.mx", "5512345679", "123456")
+	// access.Guard answers 404 to non-owners so contractor ids cannot be probed.
+	if notOwner := doJSON(h.handler, http.MethodPost, path, nil, other); notOwner.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for another account, got %d %s", notOwner.Code, notOwner.Body)
+	}
+	if pey.calls != 1 {
+		t.Fatalf("unauthorized retries reached pey: calls=%d", pey.calls)
+	}
+
+	pey.err = nil
+	pey.response = []byte(`{"id":"01BANK","codiStatus":"ACTIVE"}`)
+	retried := doJSON(h.handler, http.MethodPost, path, nil, cookie)
+	if retried.Code != http.StatusOK || pey.calls != 2 || strings.Contains(retried.Body.String(), "01BANK") {
+		t.Fatalf("retry: %d calls=%d %s", retried.Code, pey.calls, retried.Body)
+	}
+	if !strings.Contains(retried.Body.String(), `"bankReady":true`) {
+		t.Fatalf("retry not ready: %s", retried.Body)
+	}
+
+	again := doJSON(h.handler, http.MethodPost, path, nil, cookie)
+	if again.Code != http.StatusOK || pey.calls != 2 {
+		t.Fatalf("second retry must not call pey: %d calls=%d", again.Code, pey.calls)
+	}
+}
+
+func TestArchivedClientsAreHiddenAndCannotBeCharged(t *testing.T) {
+	h := newHarness(accdomain.StrictPolicy(), nil)
+	cookie := signUpAndVerify(t, h, "archive@praxis.mx", "5512345678", "123456")
+	response := submit(h.handler, validInput(), cookie)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", response.Code, response.Body)
+	}
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &created)
+	clientsPath := "/api/contractors/" + created.ID + "/clients"
+	type client struct {
+		ClientID   string `json:"clientId"`
+		Archived   bool   `json:"archived"`
+		ArchivedAt string `json:"archivedAt"`
+	}
+	list := func(query string) []client {
+		t.Helper()
+		listed := doJSON(h.handler, http.MethodGet, clientsPath+query, nil, cookie)
+		if listed.Code != http.StatusOK {
+			t.Fatalf("list %q: %d %s", query, listed.Code, listed.Body)
+		}
+		var clients []client
+		_ = json.Unmarshal(listed.Body.Bytes(), &clients)
+		return clients
+	}
+	first := list("")
+	if len(first) != 1 || first[0].Archived {
+		t.Fatalf("first client: %+v", first)
+	}
+	clientPath := clientsPath + "/" + first[0].ClientID
+
+	other := signUpAndVerify(t, h, "other-archive@praxis.mx", "5512345679", "123456")
+	if foreign := doJSON(h.handler, http.MethodPost, clientPath+"/archive", nil, other); foreign.Code != http.StatusNotFound {
+		t.Fatalf("another account must not archive: %d", foreign.Code)
+	}
+
+	archived := doJSON(h.handler, http.MethodPost, clientPath+"/archive", nil, cookie)
+	if archived.Code != http.StatusOK || !strings.Contains(archived.Body.String(), `"archived":true`) {
+		t.Fatalf("archive: %d %s", archived.Code, archived.Body)
+	}
+	if active := list(""); len(active) != 0 {
+		t.Fatalf("archived client still listed by default: %+v", active)
+	}
+	if onlyArchived := list("?status=archived"); len(onlyArchived) != 1 || onlyArchived[0].ArchivedAt == "" {
+		t.Fatalf("status=archived: %+v", onlyArchived)
+	}
+	if all := list("?status=all"); len(all) != 1 {
+		t.Fatalf("status=all: %+v", all)
+	}
+	if bad := doJSON(h.handler, http.MethodGet, clientsPath+"?status=deleted", nil, cookie); bad.Code != http.StatusBadRequest {
+		t.Fatalf("unknown status: %d", bad.Code)
+	}
+	again := doJSON(h.handler, http.MethodPost, clientPath+"/archive", nil, cookie)
+	if again.Code != http.StatusOK || !strings.Contains(again.Body.String(), first[0].ClientID) {
+		t.Fatalf("archiving twice must be idempotent: %d %s", again.Code, again.Body)
+	}
+
+	charge := doJSON(h.handler, http.MethodPost, "/api/payments", map[string]any{
+		"onboardingId": created.ID, "clientId": first[0].ClientID, "clientName": "Luis",
+		"concept": "Renta", "amountCents": 10000, "method": "CODI_QR",
+	}, cookie)
+	if charge.Code != http.StatusUnprocessableEntity || !strings.Contains(charge.Body.String(), "archivado") {
+		t.Fatalf("archived client must not be charged: %d %s", charge.Code, charge.Body)
+	}
+	byName := doJSON(h.handler, http.MethodPost, "/api/payments", map[string]any{
+		"onboardingId": created.ID, "clientName": "Luis", "clientPhone": "+52 555 123 4567",
+		"concept": "Renta", "amountCents": 10000, "method": "CODI_QR",
+	}, cookie)
+	if byName.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("matching by name must skip archived clients: %d %s", byName.Code, byName.Body)
+	}
+
+	restored := doJSON(h.handler, http.MethodPost, clientPath+"/unarchive", nil, cookie)
+	if restored.Code != http.StatusOK || !strings.Contains(restored.Body.String(), `"archived":false`) {
+		t.Fatalf("unarchive: %d %s", restored.Code, restored.Body)
+	}
+	if active := list(""); len(active) != 1 {
+		t.Fatalf("restored client missing: %+v", active)
 	}
 }
 
@@ -498,6 +637,18 @@ func TestOnboardingStep2OptionalAndProfileUpdate(t *testing.T) {
 	_ = json.Unmarshal(profRes2.Body.Bytes(), &prof2)
 	if prof2.Onboarding.Status != dashboarddomain.OnboardingStatusComplete || prof2.Business.ClabeLast4 == nil || *prof2.Business.ClabeLast4 != "7771" {
 		t.Fatalf("expected complete profile with last4=7771, got %s", profRes2.Body)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	h := newHarness(accdomain.StrictPolicy(), nil)
+	response := doJSON(h.handler, http.MethodGet, "/api/health", nil, nil)
+	var body map[string]any
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &body) != nil || body["status"] != "ok" || len(body) != 1 {
+		t.Fatalf("health: %d %s", response.Code, response.Body)
+	}
+	if got := response.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("content type: %q", got)
 	}
 }
 
@@ -1090,5 +1241,74 @@ func TestPaymentRefreshesPendingCodiStatusFromPey(t *testing.T) {
 	stored, found := onbRepo.Find(created.ID)
 	if !found || stored.CodiStatus != onbdefs.CodiActive {
 		t.Fatalf("expected persisted codiStatus=ACTIVE, got found=%v status=%q", found, stored.CodiStatus)
+	}
+
+	var payment struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(payRec.Body.Bytes(), &payment); err != nil || payment.ID == "" {
+		t.Fatalf("payment id: %v %s", err, payRec.Body.String())
+	}
+	paymentPath := "/api/payments/" + payment.ID
+	read := doJSON(handler, http.MethodGet, paymentPath, nil, cookie)
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), `"id":"`+payment.ID+`"`) {
+		t.Fatalf("find own payment: %d %s", read.Code, read.Body.String())
+	}
+	if missing := doJSON(handler, http.MethodGet, "/api/payments/missing", nil, cookie); missing.Code != http.StatusNotFound {
+		t.Fatalf("find missing payment: %d %s", missing.Code, missing.Body.String())
+	}
+	if unauth := doJSON(handler, http.MethodGet, paymentPath, nil, nil); unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("find without session: %d", unauth.Code)
+	}
+	otherSignup := doJSON(handler, http.MethodPost, "/api/auth/signup", map[string]string{
+		"email": "other-refresh@praxis.mx", "phone": "5512345679", "pin": "123456",
+	}, nil)
+	if otherSignup.Code != http.StatusCreated {
+		t.Fatalf("other signup: %d %s", otherSignup.Code, otherSignup.Body.String())
+	}
+	if foreign := doJSON(handler, http.MethodGet, paymentPath, nil, sessionCookieFrom(otherSignup)); foreign.Code != http.StatusNotFound {
+		t.Fatalf("another account must not read the payment: %d %s", foreign.Code, foreign.Body.String())
+	}
+}
+
+func TestFreePlanAllowsFiveActiveClients(t *testing.T) {
+	h := newHarness(accdomain.StrictPolicy(), nil)
+	cookie := signUpAndVerify(t, h, "plan@praxis.mx", "5512345678", "123456")
+	response := submit(h.handler, validInput(), cookie) // creates the first client
+	var created struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &created)
+	path := "/api/contractors/" + created.ID + "/clients"
+	add := func(i int) *httptest.ResponseRecorder {
+		return doJSON(h.handler, http.MethodPost, path, map[string]string{
+			"entityType": "individual", "name": "Cliente " + strconv.Itoa(i),
+			"phone": "55000000" + strconv.Itoa(10+i), "email": "c" + strconv.Itoa(i) + "@example.com",
+		}, cookie)
+	}
+	var last string
+	for i := 2; i <= 5; i++ {
+		response := add(i)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("client %d: %d %s", i, response.Code, response.Body)
+		}
+		var client struct {
+			ClientID string `json:"clientId"`
+		}
+		_ = json.Unmarshal(response.Body.Bytes(), &client)
+		last = client.ClientID
+	}
+	sixth := add(6)
+	if sixth.Code != http.StatusConflict || !strings.Contains(sixth.Body.String(), `"client_limit_reached"`) || !strings.Contains(sixth.Body.String(), "5 clientes") {
+		t.Fatalf("6th active client: %d %s", sixth.Code, sixth.Body)
+	}
+	if archived := doJSON(h.handler, http.MethodPost, path+"/"+last+"/archive", nil, cookie); archived.Code != http.StatusOK {
+		t.Fatalf("archive: %d", archived.Code)
+	}
+	if response := add(6); response.Code != http.StatusCreated {
+		t.Fatalf("archiving frees a slot: %d %s", response.Code, response.Body)
+	}
+	if restored := doJSON(h.handler, http.MethodPost, path+"/"+last+"/unarchive", nil, cookie); restored.Code != http.StatusConflict {
+		t.Fatalf("restoring over the limit: %d %s", restored.Code, restored.Body)
 	}
 }

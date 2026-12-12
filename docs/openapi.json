@@ -733,7 +733,140 @@
         }
       }
     },
+    "/api/onboarding/{id}/bank-account/retry": {
+      "post": {
+        "operationId": "retryOnboardingBankAccount",
+        "summary": "Register the stored CLABE in Pey again",
+        "description": "Recovers from a failed Pey registration without changing the CLABE. Calls Pey only while the record has no Pey bank account yet; if Pey already created one (PENDING, PROCESSING, ACTIVE or ERROR) it returns the record unchanged. Pey failures are soft: the response is still 200 and `bankReady`/`codiStatus` tell whether it worked. Only the owner may call it; other sessions get 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current onboarding record after the attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Onboarding"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the record belongs to another account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The record has no CLABE yet (error on `clabe`); set it with PATCH /api/onboarding/{id}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The record could not be read or updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "onboarding"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
     "/api/payments": {
+      "get": {
+        "operationId": "listPayments",
+        "summary": "List the signed-in contractor's payments, newest first",
+        "responses": {
+          "200": {
+            "description": "Payments of the session's contractor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "payments"
+                  ],
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PaymentIntent"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated, or the session has no contractor yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Payments could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      },
       "post": {
         "operationId": "createPayment",
         "summary": "Create a payment link, CoDi QR, or direct CoDi charge for a vendor's client",
@@ -800,7 +933,7 @@
             }
           },
           "422": {
-            "description": "Field validation failed, the client is unknown, or the bank account cannot receive CoDi yet",
+            "description": "Field validation failed, the client is unknown or archived, the bank account cannot receive CoDi yet, or payment links are unavailable because the server has no HTTPS return URLs (error on `method`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -810,7 +943,7 @@
             }
           },
           "500": {
-            "description": "The charge could not be stored, or the server has no HTTPS return URLs for a payment link",
+            "description": "The charge could not be stored",
             "content": {
               "application/json": {
                 "schema": {
@@ -835,6 +968,132 @@
         ]
       }
     },
+    "/api/payments/{paymentId}": {
+      "get": {
+        "operationId": "getPayment",
+        "summary": "Retrieve one of the signed-in contractor's payments",
+        "description": "Reads the stored payment without calling Pey. Payments of another contractor answer 404 so ids cannot be probed.",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentIntent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the payment belongs to another contractor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The payment could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
+    "/api/payments/{paymentId}/remind": {
+      "post": {
+        "operationId": "remindPayment",
+        "summary": "Record a reminder and get the WhatsApp message to send",
+        "description": "The backend does not send anything: it records the reminder (reminderCount, lastReminderAt, `reminder_sent` event) and returns the message plus a wa.me link for the business to open. One reminder per charge every 24 h. The message includes the payment link while it is active.",
+        "parameters": [
+          { "name": "paymentId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reminder recorded",
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["payment", "reminder"],
+              "properties": {
+                "payment": { "$ref": "#/components/schemas/PaymentIntent" },
+                "reminder": {
+                  "type": "object", "additionalProperties": false, "required": ["message", "whatsappUrl"],
+                  "properties": { "message": { "type": "string" }, "whatsappUrl": { "type": "string", "format": "uri" } }
+                }
+              }
+            } } }
+          },
+          "401": { "description": "Not authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "404": { "description": "Not found, or the charge belongs to another contractor", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "409": { "description": "`charge_not_remindable`: the charge is not pending", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "422": { "description": "The client has no phone (error on `clientPhone`)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "429": { "description": "`reminder_too_soon`: less than 24 h since the last reminder. `Retry-After` says how many seconds to wait.", "headers": { "Retry-After": { "schema": { "type": "integer" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        },
+        "tags": ["payments"],
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
+    "/api/payments/{paymentId}/attempts": {
+      "post": {
+        "operationId": "createPaymentAttempt",
+        "summary": "Ask Pey for a new QR, link or direct charge for the same charge",
+        "description": "The charge (amount, client, debt) stays the same; only its Pey request is replaced. Not allowed while the current CoDi QR or direct charge is still valid (`payment_in_progress`), so a client can't pay twice. The previous attempt becomes `superseded`; if it is paid late anyway, the charge is marked paid.",
+        "parameters": [
+          { "name": "paymentId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["method"],
+            "properties": { "method": { "type": "string", "enum": ["PAYMENT_LINK", "CODI_QR", "CODI_PUSH"] } }
+          } } }
+        },
+        "responses": {
+          "201": { "description": "New attempt created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentIntent" } } } },
+          "401": { "description": "Not authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "404": { "description": "Not found, or the charge belongs to another contractor", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "409": { "description": "`charge_not_payable` (not pending) or `payment_in_progress` (current CoDi still valid)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "422": { "description": "Unknown method, bank account not ready, no 10-digit phone for CODI_PUSH, or payment links unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "502": { "description": "Pey did not return a usable charge. Nothing changes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        },
+        "tags": ["payments"],
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
     "/api/contractors/{contractorId}/clients": {
       "get": {
         "operationId": "listVendorClients",
@@ -845,11 +1104,18 @@
             "in": "path",
             "required": true,
             "schema": { "type": "string", "minLength": 1 }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "`active` (default) hides archived clients; `archived` returns only them; `all` returns both.",
+            "schema": { "type": "string", "enum": ["active", "archived", "all"], "default": "active" }
           }
         ],
         "responses": {
           "200": {
-            "description": "Clients of that vendor. Balances are not included.",
+            "description": "Clients of that vendor matching `status`. Balances are not included.",
             "content": {
               "application/json": {
                 "schema": {
@@ -858,6 +1124,10 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Unknown `status` value",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
           },
           "404": {
             "description": "Vendor was not found",
@@ -890,6 +1160,7 @@
             "description": "Malformed JSON or unknown fields",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
           },
+          "409": { "description": "`client_limit_reached`: the free plan allows 5 active clients. Archive one first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
           "404": {
             "description": "Vendor was not found",
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
@@ -960,6 +1231,61 @@
           }
         },
         "tags": ["clients"]
+      }
+    },
+    "/api/contractors/{contractorId}/clients/{clientId}/archive": {
+      "post": {
+        "operationId": "archiveVendorClient",
+        "summary": "Archive a client (mark inactive)",
+        "description": "Archived clients are hidden from the default list and cannot receive new charges (POST /api/payments answers 422 on `clientId`). Their history and phone stay reserved. Idempotent: archiving again keeps the original `archivedAt`.",
+        "parameters": [
+          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client after the change",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VendorClient" } } }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          },
+          "404": {
+            "description": "Vendor or client was not found, or belongs to another account",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          }
+        },
+        "tags": ["clients"],
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
+    "/api/contractors/{contractorId}/clients/{clientId}/unarchive": {
+      "post": {
+        "operationId": "unarchiveVendorClient",
+        "summary": "Restore an archived client",
+        "description": "Makes the client active again. Idempotent.",
+        "parameters": [
+          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Client after the change",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/VendorClient" } } }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          },
+          "409": { "description": "`client_limit_reached`: the free plan allows 5 active clients. Archive one first.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "404": {
+            "description": "Vendor or client was not found, or belongs to another account",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } }
+          }
+        },
+        "tags": ["clients"],
+        "security": [{ "cookieAuth": [] }]
       }
     },
     "/api/contractors/{contractorId}/dashboard/profile": {
@@ -1367,7 +1693,7 @@
           "dashboard"
         ],
         "summary": "Customers table with account standing",
-        "description": "Answers “who owes me” per customer. Snapshot at request time; not filtered by period. Only active customers.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Answers “who owes me” per customer. Snapshot at request time; not filtered by period. Only active customers.",
         "parameters": [
           {
             "name": "contractorId",
@@ -1496,7 +1822,7 @@
           "dashboard"
         ],
         "summary": "Customer detail and charge history",
-        "description": "The customer screen: standing, lifetime totals and paginated charge history.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "The customer screen: standing, lifetime totals and paginated charge history.",
         "parameters": [
           {
             "name": "contractorId",
@@ -1657,7 +1983,7 @@
           "dashboard"
         ],
         "summary": "Charges table (all customers)",
-        "description": "Every charge of the business with filters. `from`/`to` filter by `dueDate`; without them, no date filter.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Every charge of the business with filters. `from`/`to` filter by `dueDate`; without them, no date filter.",
         "parameters": [
           {
             "name": "contractorId",
@@ -1842,7 +2168,7 @@
           "dashboard"
         ],
         "summary": "Charge detail and timeline",
-        "description": "Use `charge.version` for subsequent updates.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Use `charge.version` for subsequent updates.",
         "parameters": [
           {
             "name": "contractorId",
@@ -1893,7 +2219,7 @@
           "dashboard"
         ],
         "summary": "Edit a charge",
-        "description": "Edits billing fields of a `pending` charge (concept, due date, amount) or organization fields of any charge (note, tags). Billing changes emit `charge_updated`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Edits billing fields of a `pending` charge (concept, due date, amount) or organization fields of any charge (note, tags). Billing changes emit `charge_updated`. `note` and `tags` are not supported yet: sending them answers 422 on that field.",
         "parameters": [
           {
             "name": "contractorId",
@@ -1994,7 +2320,7 @@
           "dashboard"
         ],
         "summary": "Mark as paid outside pey",
-        "description": "For cash, transfers or other money received outside pey. Sets `status = paid`, emits `payment_received` (PAGADO stamp). Only `pending` charges; the charges module invalidates any active pey request.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "For cash, transfers or other money received outside pey. Sets `status = paid`, emits `payment_received` (PAGADO stamp). Only `pending` charges; the charges module invalidates any active pey request. The optional `note` is accepted but not stored yet.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2091,7 +2417,7 @@
           "dashboard"
         ],
         "summary": "Cancel a pending charge",
-        "description": "Sets `status = cancelled` and emits `charge_cancelled`. If the customer still pays an old pey request, the charges module records the payment and the charge becomes `paid`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Sets `status = cancelled` and emits `charge_cancelled`. If the customer still pays an old pey request, the charges module records the payment and the charge becomes `paid`. The optional `reason` is accepted but not stored yet.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2178,7 +2504,7 @@
           "dashboard"
         ],
         "summary": "Recent activity feed",
-        "description": "Initial load of the feed; live updates arrive through `streamDashboardEvents`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Initial load of the feed; live updates arrive through `streamDashboardEvents`.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2321,7 +2647,7 @@
       "VendorClient": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["clientId", "vendorId", "entityType", "name", "phone", "email", "createdAt", "updatedAt"],
+        "required": ["clientId", "vendorId", "entityType", "name", "phone", "email", "createdAt", "updatedAt", "archived"],
         "properties": {
           "clientId": { "type": "string" },
           "vendorId": { "type": "string" },
@@ -2336,7 +2662,9 @@
           "taxRegime": { "type": "string" },
           "fiscalAddress": { "type": "string" },
           "createdAt": { "type": "string" },
-          "updatedAt": { "type": "string" }
+          "updatedAt": { "type": "string" },
+          "archived": { "type": "boolean", "description": "Inactive client: hidden by default and cannot receive new charges." },
+          "archivedAt": { "type": "string", "description": "When it was archived; omitted for active clients." }
         }
       },
       "VendorClientWrite": {
@@ -2542,6 +2870,7 @@
           "amountCents",
           "method",
           "status",
+          "version",
           "reminderCount",
           "createdAt"
         ],
@@ -2551,6 +2880,10 @@
           },
           "onboardingId": {
             "type": "string"
+          },
+          "clientId": {
+            "type": "string",
+            "description": "Stored client the charge belongs to. Omitted when the charge has no stored client."
           },
           "clientName": {
             "type": "string"
@@ -2584,10 +2917,9 @@
             "enum": [
               "PENDING_PAYMENT",
               "SETTLED",
-              "UNDERPAID",
-              "EXPIRED",
               "CANCELLED"
-            ]
+            ],
+            "description": "Label of the stored charge status (pending / paid / cancelled). An expired QR does not change it: see `attempt.status`."
           },
           "paymentLinkUrl": {
             "type": "string"
@@ -2604,8 +2936,49 @@
           "reminderCount": {
             "type": "integer"
           },
+          "lastReminderAt": {
+            "type": "string",
+            "description": "When the last reminder was recorded."
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Grows with every change to the charge; send it back on edits to detect conflicts."
+          },
+          "paymentMethod": {
+            "type": "string",
+            "enum": ["codi", "card", "cash", "transfer", "other"],
+            "description": "How the charge was paid. Present only once it is paid."
+          },
+          "attempt": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["method", "status", "createdAt"],
+            "description": "Current Pey request for this charge. A charge outlives its attempts: an expired QR leaves the charge pending (still owed).",
+            "properties": {
+              "method": { "type": "string", "enum": ["PAYMENT_LINK", "CODI_QR", "CODI_PUSH"] },
+              "status": {
+                "type": "string",
+                "enum": ["active", "expired", "superseded", "paid"],
+                "description": "`expired` is derived from `expiresAt`. `paymentLinkUrl` / `codiQr*` are only returned while the attempt is `active` and the charge is pending."
+              },
+              "expiresAt": { "type": "string", "description": "End of validity in Pey (CoDi QR / direct charge: 360 s). Omitted for payment links." },
+              "createdAt": { "type": "string" }
+            }
+          },
           "createdAt": {
             "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "settledAt": {
+            "type": "string",
+            "description": "When the charge was paid (Pey webhook or manual payment)."
+          },
+          "cancelledAt": {
+            "type": "string",
+            "description": "When the business cancelled the charge."
           }
         }
       },
@@ -2619,7 +2992,9 @@
           "businessName",
           "businessActivity",
           "rfc",
-          "clabe"
+          "clabeLast4",
+          "codiStatus",
+          "bankReady"
         ],
         "properties": {
           "name": {
@@ -2659,13 +3034,28 @@
           "id": {
             "type": "string"
           },
-          "clabe": {
+          "clabeLast4": {
             "type": "string",
-            "pattern": "^([0-9]{18})?$",
-            "description": "Normalized 18-digit CLABE. Empty string only for records created before the field existed.",
+            "pattern": "^([0-9]{4})?$",
+            "description": "Last 4 digits of the deposit CLABE. The full CLABE is write-only and never returned. Empty string only for records created before the field existed.",
             "examples": [
-              "002010077777777771"
+              "7771"
             ]
+          },
+          "codiStatus": {
+            "type": "string",
+            "enum": [
+              "not_registered",
+              "PENDING",
+              "PROCESSING",
+              "ACTIVE",
+              "ERROR"
+            ],
+            "description": "Pey / Banxico activation of the deposit account. `not_registered` until Pey accepts the CLABE (Pey down or not configured); use POST /api/onboarding/{id}/bank-account/retry to register it again."
+          },
+          "bankReady": {
+            "type": "boolean",
+            "description": "True when Pey assigned a bank account and its status is ACTIVE, so CoDi charges can be created. The Pey bank account id itself is never returned."
           }
         }
       },
@@ -2693,6 +3083,9 @@
               "charge_not_payable",
               "charge_not_cancellable",
               "payment_in_progress",
+              "charge_not_remindable",
+              "reminder_too_soon",
+              "client_limit_reached",
               "unauthenticated",
               "email_unverified",
               "account_locked",
@@ -2820,7 +3213,8 @@
           "activity",
           "rfc",
           "taxpayerType",
-          "clabeLast4"
+          "clabeLast4",
+          "bankReady"
         ],
         "properties": {
           "name": {
@@ -2856,6 +3250,21 @@
             ],
             "pattern": "^[0-9]{4}$",
             "description": "Last 4 digits of the deposit CLABE. Null for records created before CLABE was required (then `clabe` is in onboarding.pendingFields)."
+          },
+          "codiStatus": {
+            "type": "string",
+            "enum": [
+              "not_registered",
+              "PENDING",
+              "PROCESSING",
+              "ACTIVE",
+              "ERROR"
+            ],
+            "description": "Pey / Banxico activation of the deposit account, owned by onboarding."
+          },
+          "bankReady": {
+            "type": "boolean",
+            "description": "True when the deposit account can receive CoDi charges (same rule as onboarding `bankReady`)."
           }
         }
       },
@@ -3752,10 +4161,7 @@
             "minimum": 0,
             "description": "Amount to collect. Integer MXN cents."
           },
-          "dueDate": {
-            "type": "string",
-            "format": "date"
-          },
+          "dueDate": { "type": ["string", "null"], "format": "date", "description": "Null when the charge has no due date (never overdue)." },
           "status": {
             "$ref": "#/components/schemas/ChargeStatus"
           },
@@ -3825,7 +4231,7 @@
             "items": {
               "$ref": "#/components/schemas/ChargeField"
             },
-            "description": "Fields `updateDashboardCharge` accepts right now. Use it to enable or disable inputs."
+            "description": "Fields `updateDashboardCharge` accepts right now, decided by the payments module. Pending charges: concept, dueDate, amountCents; paid or cancelled: none. `note`/`tags` are not supported yet."
           }
         }
       },

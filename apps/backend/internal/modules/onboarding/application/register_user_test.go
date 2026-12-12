@@ -57,6 +57,36 @@ func (failingClients) First(string) (domain.Customer, bool, error) {
 	return domain.Customer{}, false, nil
 }
 
+func (failingClients) RemoveForVendor(string) error { return nil }
+
+// recordingClients guarda el primer cliente y anota qué vendedores se borraron.
+type recordingClients struct {
+	saved   map[string]domain.Customer
+	removed []string
+}
+
+func (clients *recordingClients) SaveFirst(vendorID string, customer domain.Customer) error {
+	clients.saved[vendorID] = customer
+	return nil
+}
+
+func (clients *recordingClients) First(vendorID string) (domain.Customer, bool, error) {
+	customer, found := clients.saved[vendorID]
+	return customer, found, nil
+}
+
+func (clients *recordingClients) RemoveForVendor(vendorID string) error {
+	delete(clients.saved, vendorID)
+	clients.removed = append(clients.removed, vendorID)
+	return nil
+}
+
+type failingClaim struct{}
+
+func (failingClaim) Claimable(context.Context) error { return nil }
+
+func (failingClaim) Claim(context.Context, string) error { return errors.New("claim failed") }
+
 type countingBanks struct{ calls int }
 
 func (banks *countingBanks) Register(context.Context, []byte) ([]byte, error) {
@@ -84,5 +114,25 @@ func TestClientStoreFailureRemovesTheVendor(t *testing.T) {
 	}
 	if _, found := repository.Find("vendor-1"); found {
 		t.Fatal("vendor remained after the client store failed")
+	}
+}
+
+func TestClaimFailureRemovesTheVendorAndItsFirstClient(t *testing.T) {
+	repository := &memoryUsers{users: map[string]domain.User{}}
+	banks := &countingBanks{}
+	clients := &recordingClients{saved: map[string]domain.Customer{}}
+	_, _, err := NewRegisterUser(repository, banks, failingClaim{}, clients).Create(context.Background(), domain.Input{
+		Name: "Ana", Profession: "Electrician",
+		Client:       domain.Client{Name: "Luis", Phone: "5551234567", Email: "luis@example.com"},
+		BusinessName: "Electrical Services", BusinessActivity: "Electrical installations", RFC: "AAA010101AAA", CLABE: "002010077777777771",
+	})
+	if err == nil || banks.calls != 0 {
+		t.Fatalf("err=%v calls=%d", err, banks.calls)
+	}
+	if _, found := repository.Find("vendor-1"); found {
+		t.Fatal("vendor remained after the claim failed")
+	}
+	if len(clients.saved) != 0 || len(clients.removed) != 1 || clients.removed[0] != "vendor-1" {
+		t.Fatalf("first client remained: saved=%v removed=%v", clients.saved, clients.removed)
 	}
 }

@@ -19,6 +19,7 @@ type BusinessResponse struct {
 	TaxpayerType domain.TaxpayerType `json:"taxpayerType"`
 	ClabeLast4   *string             `json:"clabeLast4"`
 	CodiStatus   string              `json:"codiStatus,omitempty"`
+	BankReady    bool                `json:"bankReady"`
 }
 
 type FirstCustomerResponse struct {
@@ -45,6 +46,7 @@ func toProfileResponse(profile domain.Profile) ProfileResponse {
 			TaxpayerType: profile.Business.TaxpayerType,
 			ClabeLast4:   profile.Business.ClabeLast4,
 			CodiStatus:   profile.Business.CodiStatus,
+			BankReady:    profile.Business.BankReady,
 		},
 		FirstCustomer: FirstCustomerResponse{
 			Name:  profile.FirstCustomer.Name,

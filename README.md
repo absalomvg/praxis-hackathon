@@ -101,6 +101,9 @@ Especificación: [OpenAPI 3.1](docs/openapi.json). Código y campos en inglés; 
 - `POST /api/auth/signup`, `POST /api/auth/login`, `POST /api/auth/demo`, `POST /api/auth/logout`, `GET /api/auth/session`: manejo de cuentas y cookie de sesión `praxis_session`.
 - `POST /api/onboarding`: requiere sesión (y correo verificado en `strict`), crea el registro ligado 1:1 a la cuenta, responde `201` y `Location` (`409` si la cuenta ya tiene registro).
 - `GET /api/onboarding/{id}`: requiere sesión dueña del registro; responde `200`, `401`, `403` o `404`.
+- La respuesta del onboarding nunca incluye la CLABE completa ni el id de cuenta de Pey: devuelve `clabeLast4`, `codiStatus` (`not_registered` | `PENDING` | `PROCESSING` | `ACTIVE` | `ERROR`) y `bankReady` (`true` cuando ya se pueden crear cobros CoDi).
+- `POST /api/onboarding/{id}/bank-account/retry`: vuelve a registrar en Pey la CLABE guardada si el primer intento falló; solo llama a Pey mientras no exista cuenta en Pey. Responde `200` con el registro (`bankReady` indica si funcionó), `404` para otras cuentas y `422` si no hay CLABE.
+- `GET /api/payments` y `GET /api/payments/{paymentId}`: cobros del contratista de la sesión; los de otro contratista responden `404`. Los cobros incluyen `clientId` cuando pertenecen a un cliente guardado.
 - Solo `taxRegime` es opcional. Se validan campos obligatorios, formato de email, teléfono y sintaxis del RFC. No se verifica el RFC ante el SAT.
 
 ```bash

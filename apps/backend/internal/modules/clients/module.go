@@ -24,18 +24,26 @@ type Record struct {
 	FiscalAddress string
 	CreatedAt     string
 	UpdatedAt     string
+	// Archived indica que el cliente está inactivo: no recibe cobros nuevos.
+	Archived bool
 }
 
 // Directory es la lectura y el alta del primer cliente. El HTTP de la pantalla vive en Register.
+// List devuelve solo clientes activos (no archivados); Find devuelve cualquiera, con Archived.
 type Directory interface {
 	SaveFirst(vendorID, name, phone, email string) error
 	First(vendorID string) (Record, bool, error)
 	Find(vendorID, clientID string) (Record, bool, error)
 	List(vendorID string) ([]Record, error)
+	// RemoveForVendor borra los clientes de un alta que onboarding revirtió.
+	RemoveForVendor(vendorID string) error
 }
 
 // Repository guarda los clientes. Vendors solo indica si el vendedor existe.
 type Repository = domain.Repository
+
+// Plans dice cuántos clientes activos permite el plan del vendedor (0 = sin límite).
+type Plans = domain.Plans
 
 // Vendors no modifica el alta del vendedor.
 type Vendors = domain.Vendors
@@ -46,13 +54,15 @@ var ErrVendorNotFound = domain.ErrVendorNotFound
 type facade struct{ service *application.Service }
 
 // Register publica el directorio y devuelve la fachada que onboarding y payments usan.
-func Register(mux *http.ServeMux, repository Repository, vendors Vendors, guard access.Guard) Directory {
-	service := application.NewService(repository, vendors)
+func Register(mux *http.ServeMux, repository Repository, vendors Vendors, plans Plans, guard access.Guard) Directory {
+	service := application.NewService(repository, vendors, plans)
 	handler := presentation.New(service)
 	mux.HandleFunc("GET /api/contractors/{contractorId}/clients", guard.Contractor("contractorId", handler.List))
 	mux.HandleFunc("POST /api/contractors/{contractorId}/clients", guard.Contractor("contractorId", handler.Create))
 	mux.HandleFunc("GET /api/contractors/{contractorId}/clients/{clientId}", guard.Contractor("contractorId", handler.Find))
 	mux.HandleFunc("PATCH /api/contractors/{contractorId}/clients/{clientId}", guard.Contractor("contractorId", handler.Update))
+	mux.HandleFunc("POST /api/contractors/{contractorId}/clients/{clientId}/archive", guard.Contractor("contractorId", handler.Archive))
+	mux.HandleFunc("POST /api/contractors/{contractorId}/clients/{clientId}/unarchive", guard.Contractor("contractorId", handler.Unarchive))
 	return facade{service: service}
 }
 
@@ -70,8 +80,12 @@ func (facade facade) Find(vendorID, clientID string) (Record, bool, error) {
 	return toRecord(client), found, err
 }
 
+func (facade facade) RemoveForVendor(vendorID string) error {
+	return facade.service.RemoveForVendor(vendorID)
+}
+
 func (facade facade) List(vendorID string) ([]Record, error) {
-	clients, err := facade.service.List(vendorID)
+	clients, err := facade.service.List(vendorID, domain.ActiveOnly())
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +101,7 @@ func toRecord(client domain.Client) Record {
 		ID: client.ID, VendorID: client.VendorID, EntityType: client.EntityType,
 		Name: client.Name, Phone: client.Phone, Email: client.Email,
 		LegalName: client.LegalName, TradeName: client.TradeName, RFC: client.RFC,
-		Activity: client.Activity, TaxRegime: client.TaxRegime, FiscalAddress: client.FiscalAddress,
+		Activity: client.Activity, TaxRegime: client.TaxRegime, FiscalAddress: client.FiscalAddress, Archived: client.Archived(),
 		CreatedAt: client.CreatedAt, UpdatedAt: client.UpdatedAt,
 	}
 }

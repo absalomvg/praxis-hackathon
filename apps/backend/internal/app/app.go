@@ -15,6 +15,7 @@ import (
 	"contractors-platform/backend/internal/modules/payments"
 	paymentsdomain "contractors-platform/backend/internal/modules/payments/domain"
 	paymentsinfra "contractors-platform/backend/internal/modules/payments/infrastructure"
+	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
@@ -32,11 +33,15 @@ type Dependencies struct {
 	Collector      paymentsdomain.Collector
 	Links          paymentsdomain.Links
 	WebhookSecret  string
-	Banks          onbdomain.BankRegistrar
-	Hasher         accdomain.PINHasher
-	Mailer         accdomain.Mailer
-	Policy         accdomain.Policy
-	Clock          accdomain.Clock
+	// ProContractorIDs son los negocios con plan pro (asignación administrativa, sin cobro).
+	ProContractorIDs []string
+	// PeyEnabled exige webhooks firmados: sin WebhookSecret se rechazan todos.
+	PeyEnabled bool
+	Banks      onbdomain.BankRegistrar
+	Hasher     accdomain.PINHasher
+	Mailer     accdomain.Mailer
+	Policy     accdomain.Policy
+	Clock      accdomain.Clock
 }
 
 // New builds the API with in-memory storage, strict auth policy, fast test PBKDF2, and no Pey key.
@@ -84,7 +89,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = writer.Write([]byte(`{"status":"ok"}`))
+		_ = json.NewEncoder(writer).Encode(healthResponse{Status: "ok"})
 	})
 	mux.HandleFunc("GET /api/contractors", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
@@ -98,11 +103,15 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 		Policy:     deps.Policy,
 		Clock:      deps.Clock,
 	})
-	directory := clients.Register(mux, deps.Clients, deps.ClientVendors, acc.Guard)
+	// clients needs the plan that onboarding owns, and onboarding needs the clients directory:
+	// the cycle is closed here, once onboarding is registered.
+	plans := &clientPlans{}
+	directory := clients.Register(mux, deps.Clients, deps.ClientVendors, plans, acc.Guard)
 	clientAdapter := onboardingClients{directory: directory}
-	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, acc.Guard)
-	payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, deps.WebhookSecret, acc.Guard)
-	dashboard.Register(mux, dashboard.NewOnboardingSource(onb.Reader), acc.Guard)
+	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, deps.ProContractorIDs, acc.Guard)
+	plans.source = onb.Plans
+	charges := payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled}, deps.Clock, acc.Guard)
+	dashboard.Register(mux, dashboardSources(onb.Reader, charges, directory, deps.Clock), acc.Guard)
 
 	if err := seedDemo(context.Background(), acc.Demo, onb.Seed); err != nil {
 		return nil, err
@@ -123,6 +132,11 @@ func (gate vendorGate) Exists(id string) (bool, error) {
 
 type bankStatusLookup interface {
 	Lookup(ctx context.Context, bankAccountID string) ([]byte, error)
+}
+
+// healthResponse es el cuerpo público de GET /api/health (HealthResponse en OpenAPI).
+type healthResponse struct {
+	Status string `json:"status"`
 }
 
 type paymentVendorGate struct{ repository onbdomain.Repository }
@@ -172,10 +186,29 @@ func (source refreshingVendorSource) Account(vendorID string) (paymentsdomain.Ac
 	return account, true, nil
 }
 
+// clientPlans adapts onboarding.Plans to clients.Plans. source is set right after onboarding
+// is registered, before the server handles any request.
+type clientPlans struct{ source onboarding.Plans }
+
+func (adapter *clientPlans) ActiveClientLimit(vendorID string) (int, error) {
+	if adapter.source == nil {
+		return 0, nil
+	}
+	plan, found := adapter.source.Plan(vendorID)
+	if !found {
+		return 0, clients.ErrVendorNotFound
+	}
+	return plan.ActiveClientLimit, nil
+}
+
 type onboardingClients struct{ directory clients.Directory }
 
 func (adapter onboardingClients) SaveFirst(vendorID string, customer onbdomain.Customer) error {
 	return adapter.directory.SaveFirst(vendorID, customer.Name, customer.Phone, customer.Email)
+}
+
+func (adapter onboardingClients) RemoveForVendor(vendorID string) error {
+	return adapter.directory.RemoveForVendor(vendorID)
 }
 
 func (adapter onboardingClients) First(vendorID string) (onbdomain.Customer, bool, error) {
@@ -215,5 +248,5 @@ func (adapter paymentsClients) List(vendorID string) ([]paymentsdomain.Client, e
 }
 
 func paymentClient(record clients.Record) paymentsdomain.Client {
-	return paymentsdomain.Client{ID: record.ID, Name: record.Name, Phone: record.Phone, Email: record.Email}
+	return paymentsdomain.Client{ID: record.ID, Name: record.Name, Phone: record.Phone, Email: record.Email, Archived: record.Archived}
 }

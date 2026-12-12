@@ -1,5 +1,7 @@
 package presentation
 
+import "contractors-platform/backend/internal/modules/dashboard/domain"
+
 // Public HTTP contract of the dashboard of a micro-business ("contractor").
 // Documented in docs/openapi.json (tag "dashboard") and mirrored in
 // packages/contracts. Reads are GET; the business updates its charges with
@@ -30,6 +32,12 @@ const (
 	CustomerRoutePattern  = "GET " + CustomerPath
 	ActivityRoutePattern  = "GET " + ActivityPath
 	EventsRoutePattern    = "GET " + EventsPath
+	ChargesRoutePattern   = "GET " + ChargesPath
+	ChargeRoutePattern    = "GET " + ChargePath
+	// Actions on a charge; the payments module applies them.
+	UpdateChargeRoutePattern  = "PATCH " + ChargePath
+	ManualPaymentRoutePattern = "POST " + ManualPaymentPath
+	CancelChargeRoutePattern  = "POST " + CancelChargePath
 )
 
 // Query parameters.
@@ -40,6 +48,7 @@ const (
 	QueryParamStanding    = "standing"
 	QueryParamStatus      = "status"
 	QueryParamOverdue     = "overdue"
+	QueryParamCustomerID  = "customerId"
 	QueryParamTag         = "tag"
 	QueryParamSearch      = "search"
 	QueryParamSort        = "sort"
@@ -49,9 +58,9 @@ const (
 
 const (
 	// DateLayout is the format of date params and fields (inclusive days).
-	DateLayout = "2006-01-02"
+	DateLayout = domain.DateLayout
 	// Timezone used to resolve day boundaries and default periods.
-	Timezone = "America/Mexico_City"
+	Timezone = domain.Timezone
 	// MaxPeriodDays is the largest accepted from..to range.
 	MaxPeriodDays = 366
 	// Currency of every *Cents amount.
@@ -63,6 +72,7 @@ const (
 // Page sizes per list.
 const (
 	DefaultCustomersLimit = 50
+	DefaultChargesLimit   = 50
 	DefaultHistoryLimit   = 20
 	DefaultActivityLimit  = 20
 	MaxListLimit          = 100
@@ -108,6 +118,11 @@ const (
 	messageChargeNotCancellable = "Solo puedes cancelar cobros pendientes."
 	messagePaymentInProgress    = "Hay un pago en proceso para este cobro. Inténtalo en unos minutos."
 	messageDashboardFailure     = "No fue posible obtener la información del tablero."
+	messageNotSupportedYet      = "Las notas y etiquetas todavía no están disponibles."
+	messageContentType          = "Usa Content-Type application/json."
+	messageInvalidJSON          = "El JSON es inválido o contiene campos desconocidos."
+	messageOneObject            = "Envía un único objeto JSON."
+	messageTooLarge             = "El cuerpo de la solicitud es demasiado grande."
 )
 
 type ErrorResponse struct {

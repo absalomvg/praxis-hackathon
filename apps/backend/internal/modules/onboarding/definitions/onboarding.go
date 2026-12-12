@@ -45,6 +45,7 @@ const (
 	PeyName       = "name"
 	PeyCLABE      = "clabe"
 	PeyEntity     = "entity"
+	PeyTaxID      = "taxId"
 	PeyID         = "id"
 	PeyCodiStatus = "codiStatus"
 )
@@ -66,5 +67,16 @@ var PhonePattern = regexp.MustCompile(`^\+?[0-9 ()-]+$`)
 // check digit computed with the weights 3, 7, 1 (Banxico).
 const CLABELength = 18
 
+// CLABEVisibleDigits es cuántos dígitos finales de la CLABE se muestran fuera del módulo.
+const CLABEVisibleDigits = 4
+
 var CLABEPattern = regexp.MustCompile(`^[0-9]{18}$`)
 var CLABEWeights = [3]int{3, 7, 1}
+
+// Planes del negocio. El gratuito limita los clientes activos; pro no tiene límite y hoy solo
+// se asigna por la lista administrativa PRO_CONTRACTOR_IDS (no hay cobro de suscripción).
+const (
+	PlanFree              = "free"
+	PlanPro               = "pro"
+	FreePlanActiveClients = 5
+)

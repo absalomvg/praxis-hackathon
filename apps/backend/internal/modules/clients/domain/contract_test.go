@@ -1,6 +1,9 @@
 package domain
 
-import "testing"
+import (
+	"contractors-platform/backend/internal/modules/clients/definitions"
+	"testing"
+)
 
 func TestCompanyWithoutLegalNameIsRejected(t *testing.T) {
 	_, fieldErrors := BuildDashboard("vendor-1", Input{
@@ -45,5 +48,41 @@ func TestSecondDashboardPhoneCollidesOnTheSameKey(t *testing.T) {
 	second, fieldErrors := BuildDashboard("vendor-1", Input{EntityType: "individual", Name: "Ana", Phone: "55 5123 4567", Email: "ana@example.com"})
 	if len(fieldErrors) != 0 || first.PhoneKey == "" || first.PhoneKey != second.PhoneKey {
 		t.Fatalf("keys: %s %s %v", first.PhoneKey, second.PhoneKey, fieldErrors)
+	}
+}
+
+func TestFirstClientPhoneUsesTheOnboardingRuleAndMessage(t *testing.T) {
+	if first, fieldErrors := BuildFirst("vendor-1", "Luis", "5551234", "luis@example.com"); len(fieldErrors) != 0 || first.Phone == "" {
+		t.Fatalf("7 digits must pass on onboarding: %+v %v", first, fieldErrors)
+	}
+	if _, fieldErrors := BuildFirst("vendor-1", "Luis", "123", "luis@example.com"); fieldErrors[definitions.FieldPhone] != definitions.MessagePhoneOnboarding {
+		t.Fatalf("short onboarding phone: %v", fieldErrors)
+	}
+	if _, fieldErrors := BuildDashboard("vendor-1", Input{EntityType: definitions.EntityIndividual, Name: "Ana", Phone: "5551234", Email: "ana@example.com"}); fieldErrors[definitions.FieldPhone] != definitions.MessagePhone {
+		t.Fatalf("dashboard keeps the 10-digit rule: %v", fieldErrors)
+	}
+}
+
+func TestListStatusFilter(t *testing.T) {
+	active := Client{ID: "a"}
+	archived := Client{ID: "b", ArchivedAt: "2026-12-01T00:00:00Z"}
+	all := []Client{active, archived}
+	for raw, want := range map[string][]string{"": {"a"}, "active": {"a"}, "archived": {"b"}, "all": {"a", "b"}} {
+		status, ok := ParseListStatus(raw)
+		if !ok {
+			t.Fatalf("%q rejected", raw)
+		}
+		got := status.Filter(all)
+		if len(got) != len(want) {
+			t.Fatalf("%q: %+v", raw, got)
+		}
+		for i := range want {
+			if got[i].ID != want[i] {
+				t.Fatalf("%q: %+v", raw, got)
+			}
+		}
+	}
+	if _, ok := ParseListStatus("deleted"); ok {
+		t.Fatal("unknown status accepted")
 	}
 }

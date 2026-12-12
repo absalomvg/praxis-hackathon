@@ -29,6 +29,7 @@ func Build(input Input) (User, map[string]string) {
 			Email: normalized.Client.Email,
 		},
 		CodiStatus: NotRegisteredStatus(),
+		Plan:       definitions.PlanFree,
 	}
 	if fieldErrors := Allow(user); len(fieldErrors) > 0 {
 		return User{}, fieldErrors
@@ -137,12 +138,16 @@ func EncodeRegistration(user User) ([]byte, bool) {
 	if alias == "" {
 		alias = user.Name
 	}
-	body, err := json.Marshal(map[string]string{
+	payload := map[string]string{
 		definitions.PeyAlias:  alias,
 		definitions.PeyName:   name,
 		definitions.PeyCLABE:  user.CLABE,
 		definitions.PeyEntity: entity,
-	})
+	}
+	if user.RFC != "" {
+		payload[definitions.PeyTaxID] = user.RFC
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, false
 	}
@@ -195,22 +200,44 @@ func knownCodiStatus(status string) bool {
 	}
 }
 
-// View proyecta el usuario al JSON que el formulario ya recibe.
+// View proyecta el usuario al JSON público (sin CLABE completa ni bankAccountId).
 func View(user User) Onboarding {
-	return Onboarding{
-		ID: user.ID,
-		Input: Input{
-			Name:             user.Name,
-			Profession:       user.Profession,
-			Client:           Client{Name: user.Customer.Name, Phone: user.Customer.Phone, Email: user.Customer.Email},
-			TaxRegime:        CopyText(user.TaxRegime),
-			BusinessName:     user.BusinessName,
-			BusinessActivity: user.BusinessActivity,
-			RFC:              user.RFC,
-			CLABE:            user.CLABE,
-		},
-		CodiStatus: user.CodiStatus,
+	status := user.CodiStatus
+	if status == "" {
+		status = NotRegisteredStatus()
 	}
+	return Onboarding{
+		ID:               user.ID,
+		Name:             user.Name,
+		Profession:       user.Profession,
+		Client:           Client{Name: user.Customer.Name, Phone: user.Customer.Phone, Email: user.Customer.Email},
+		TaxRegime:        CopyText(user.TaxRegime),
+		BusinessName:     user.BusinessName,
+		BusinessActivity: user.BusinessActivity,
+		RFC:              user.RFC,
+		ClabeLast4:       ClabeLast4(user.CLABE),
+		CodiStatus:       status,
+		BankReady:        BankReady(user),
+	}
+}
+
+// ClabeLast4 devuelve los últimos dígitos visibles de la CLABE, o vacío si no hay una completa.
+func ClabeLast4(clabe string) string {
+	if len(clabe) < definitions.CLABELength {
+		return ""
+	}
+	return clabe[len(clabe)-definitions.CLABEVisibleDigits:]
+}
+
+// NeedsBankRegistration indica si la CLABE guardada todavía no tiene cuenta en Pey.
+// Si Pey ya asignó un bankAccountId no se vuelve a registrar, para no duplicar la cuenta.
+func NeedsBankRegistration(user User) bool {
+	return user.CLABE != "" && user.BankAccountID == ""
+}
+
+// BankReady indica si la cuenta en Pey ya puede recibir cobros (id asignado y estado ACTIVE).
+func BankReady(user User) bool {
+	return user.BankAccountID != "" && user.CodiStatus == definitions.CodiActive
 }
 
 func normalize(input Input) Input {

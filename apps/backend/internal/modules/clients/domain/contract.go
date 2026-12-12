@@ -2,6 +2,7 @@ package domain
 
 import (
 	"contractors-platform/backend/internal/modules/clients/definitions"
+	"fmt"
 	"net/mail"
 	"strings"
 	"unicode/utf8"
@@ -41,7 +42,7 @@ func Allow(client Client) map[string]string {
 	}
 	if client.FromOnboarding {
 		if !onboardingPhone(client.Phone) {
-			fieldErrors[definitions.FieldPhone] = definitions.MessagePhone
+			fieldErrors[definitions.FieldPhone] = definitions.MessagePhoneOnboarding
 		}
 	} else if len(digits(client.Phone)) != definitions.PhoneDigits {
 		fieldErrors[definitions.FieldPhone] = definitions.MessagePhone
@@ -118,7 +119,7 @@ func dashboardPhone(phone string) string {
 
 func onboardingPhone(phone string) bool {
 	count := len(digits(phone))
-	if count < 7 || count > 15 {
+	if count < definitions.OnboardingPhoneMinDigits || count > definitions.OnboardingPhoneMaxDigits {
 		return false
 	}
 	for _, char := range phone {
@@ -169,6 +170,8 @@ type View struct {
 	FiscalAddress string `json:"fiscalAddress,omitempty"`
 	CreatedAt     string `json:"createdAt"`
 	UpdatedAt     string `json:"updatedAt"`
+	Archived      bool   `json:"archived"`
+	ArchivedAt    string `json:"archivedAt,omitempty"`
 }
 
 // Present proyecta el cliente guardado.
@@ -179,8 +182,58 @@ func Present(client Client) View {
 		LegalName: client.LegalName, TradeName: client.TradeName, RFC: client.RFC,
 		Activity: client.Activity, TaxRegime: client.TaxRegime, FiscalAddress: client.FiscalAddress,
 		CreatedAt: client.CreatedAt, UpdatedAt: client.UpdatedAt,
+		Archived: client.Archived(), ArchivedAt: client.ArchivedAt,
 	}
 }
+
+// ListStatus es el filtro de la lista de clientes.
+type ListStatus string
+
+// ParseListStatus lee ?status=; vacío equivale a solo activos.
+func ParseListStatus(raw string) (ListStatus, bool) {
+	switch raw {
+	case "", definitions.StatusActive:
+		return ListStatus(definitions.StatusActive), true
+	case definitions.StatusArchived, definitions.StatusAll:
+		return ListStatus(raw), true
+	default:
+		return "", false
+	}
+}
+
+// Filter deja los clientes que corresponden al filtro.
+func (status ListStatus) Filter(clients []Client) []Client {
+	kept := make([]Client, 0, len(clients))
+	for _, client := range clients {
+		switch {
+		case string(status) == definitions.StatusAll,
+			string(status) == definitions.StatusArchived && client.Archived(),
+			string(status) == definitions.StatusActive && !client.Archived():
+			kept = append(kept, client)
+		}
+	}
+	return kept
+}
+
+// ActiveOnly es el filtro de los consumidores internos (cobros, plan).
+func ActiveOnly() ListStatus { return ListStatus(definitions.StatusActive) }
+
+// AllowsAnotherActive indica si el plan admite un cliente activo más (limit 0 = sin límite).
+func AllowsAnotherActive(active []Client, limit int) error {
+	if limit > 0 && len(ActiveOnly().Filter(active)) >= limit {
+		return ClientLimitReached{Limit: limit}
+	}
+	return nil
+}
+
+// ClientLimitMessage es el mensaje con el máximo del plan.
+func ClientLimitMessage(limit int) string { return fmt.Sprintf(definitions.MessageClientLimit, limit) }
+
+// ClientLimitCode es el ApiError.code del límite del plan.
+func ClientLimitCode() string { return definitions.CodeClientLimit }
+
+func ListStatusMessage() string { return definitions.MessageListStatus }
+func ListStatusField() string   { return definitions.QueryStatus }
 
 func VendorMissingMessage() string { return definitions.MessageVendorMissing }
 func ClientMissingMessage() string { return definitions.MessageClientMissing }

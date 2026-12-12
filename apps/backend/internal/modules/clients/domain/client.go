@@ -29,7 +29,12 @@ type Client struct {
 	FromOnboarding bool
 	CreatedAt      string
 	UpdatedAt      string
+	// ArchivedAt marca al cliente como inactivo; vacío = activo. Conserva su historial y su teléfono.
+	ArchivedAt string
 }
+
+// Archived indica si el cliente está archivado (inactivo).
+func (client Client) Archived() bool { return client.ArchivedAt != "" }
 
 // Input es el perfil que envía la pantalla.
 type Input struct {
@@ -51,7 +56,22 @@ type Repository interface {
 	Update(Client) (Client, error)
 	List(vendorID string) ([]Client, error)
 	Find(vendorID, clientID string) (Client, bool, error)
+	// DeleteByVendor borra todos los clientes del vendedor (rollback de un alta fallida).
+	DeleteByVendor(vendorID string) error
+	// SetArchived guarda archivedAt ("" = activo) y devuelve el cliente; ErrClientNotFound si no existe.
+	SetArchived(vendorID, clientID, archivedAt string) (Client, error)
 }
+
+// Plans dice cuántos clientes activos permite el plan del vendedor (0 = sin límite). El plan
+// pertenece al alta del vendedor; este módulo solo lo consulta.
+type Plans interface {
+	ActiveClientLimit(vendorID string) (int, error)
+}
+
+// ClientLimitReached avisa que el plan no admite otro cliente activo.
+type ClientLimitReached struct{ Limit int }
+
+func (ClientLimitReached) Error() string { return "límite de clientes activos" }
 
 // Vendors indica si el alta del vendedor existe. No la modifica.
 type Vendors interface {
