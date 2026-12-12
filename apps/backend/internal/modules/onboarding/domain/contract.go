@@ -224,6 +224,12 @@ func ClabeLast4(clabe string) string {
 	return clabe[len(clabe)-definitions.CLABEVisibleDigits:]
 }
 
+// NeedsBankRegistration indica si la CLABE guardada todavía no tiene cuenta en Pey.
+// Si Pey ya asignó un bankAccountId no se vuelve a registrar, para no duplicar la cuenta.
+func NeedsBankRegistration(user User) bool {
+	return user.CLABE != "" && user.BankAccountID == ""
+}
+
 // BankReady indica si la cuenta en Pey ya puede recibir cobros (id asignado y estado ACTIVE).
 func BankReady(user User) bool {
 	return user.BankAccountID != "" && user.CodiStatus == definitions.CodiActive

@@ -328,6 +328,54 @@ func TestPeyFailureKeepsSavedUser(t *testing.T) {
 	}
 }
 
+func TestRetryBankRegistrationAfterPeyFailure(t *testing.T) {
+	pey := &scriptedPey{err: errors.New("pey down")}
+	h := newHarness(accdomain.StrictPolicy(), pey)
+	cookie := signUpAndVerify(t, h, "retry@praxis.mx", "5512345678", "123456")
+
+	response := submit(h.handler, validInput(), cookie)
+	if response.Code != http.StatusCreated || pey.calls != 1 {
+		t.Fatalf("create: %d calls=%d %s", response.Code, pey.calls, response.Body)
+	}
+	var created struct {
+		ID         string `json:"id"`
+		CodiStatus string `json:"codiStatus"`
+		BankReady  bool   `json:"bankReady"`
+	}
+	_ = json.Unmarshal(response.Body.Bytes(), &created)
+	if created.CodiStatus != onbdefs.CodiNotRegistered || created.BankReady {
+		t.Fatalf("after failure: %+v", created)
+	}
+	path := "/api/onboarding/" + created.ID + "/bank-account/retry"
+
+	if unauth := doJSON(h.handler, http.MethodPost, path, nil, nil); unauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without session, got %d", unauth.Code)
+	}
+	other := signUpAndVerify(t, h, "other@praxis.mx", "5512345679", "123456")
+	// access.Guard answers 404 to non-owners so contractor ids cannot be probed.
+	if notOwner := doJSON(h.handler, http.MethodPost, path, nil, other); notOwner.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for another account, got %d %s", notOwner.Code, notOwner.Body)
+	}
+	if pey.calls != 1 {
+		t.Fatalf("unauthorized retries reached pey: calls=%d", pey.calls)
+	}
+
+	pey.err = nil
+	pey.response = []byte(`{"id":"01BANK","codiStatus":"ACTIVE"}`)
+	retried := doJSON(h.handler, http.MethodPost, path, nil, cookie)
+	if retried.Code != http.StatusOK || pey.calls != 2 || strings.Contains(retried.Body.String(), "01BANK") {
+		t.Fatalf("retry: %d calls=%d %s", retried.Code, pey.calls, retried.Body)
+	}
+	if !strings.Contains(retried.Body.String(), `"bankReady":true`) {
+		t.Fatalf("retry not ready: %s", retried.Body)
+	}
+
+	again := doJSON(h.handler, http.MethodPost, path, nil, cookie)
+	if again.Code != http.StatusOK || pey.calls != 2 {
+		t.Fatalf("second retry must not call pey: %d calls=%d", again.Code, pey.calls)
+	}
+}
+
 func TestUnknownPeyStatusDoesNotOverwriteUser(t *testing.T) {
 	pey := &scriptedPey{response: []byte(`{"id":"01BANK","codiStatus":"MAYBE"}`)}
 	h := newHarness(accdomain.StrictPolicy(), pey)
