@@ -32,6 +32,8 @@ type Directory interface {
 	First(vendorID string) (Record, bool, error)
 	Find(vendorID, clientID string) (Record, bool, error)
 	List(vendorID string) ([]Record, error)
+	// RemoveForVendor borra los clientes de un alta que onboarding revirtió.
+	RemoveForVendor(vendorID string) error
 }
 
 // Repository guarda los clientes. Vendors solo indica si el vendedor existe.
@@ -68,6 +70,10 @@ func (facade facade) First(vendorID string) (Record, bool, error) {
 func (facade facade) Find(vendorID, clientID string) (Record, bool, error) {
 	client, found, err := facade.service.Find(vendorID, clientID)
 	return toRecord(client), found, err
+}
+
+func (facade facade) RemoveForVendor(vendorID string) error {
+	return facade.service.RemoveForVendor(vendorID)
 }
 
 func (facade facade) List(vendorID string) ([]Record, error) {

@@ -66,4 +66,5 @@ type Repository interface {
 type ClientStore interface {
 	SaveFirst(vendorID string, customer Customer) error
 	First(vendorID string) (Customer, bool, error)
+	RemoveForVendor(vendorID string) error
 }

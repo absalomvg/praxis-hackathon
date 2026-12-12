@@ -267,3 +267,9 @@ func (repository *SQLiteRepository) phoneTaken(vendorID, phoneKey, exceptID stri
 	}
 	return true, nil
 }
+
+// DeleteByVendor elimina todos los clientes de ese vendedor.
+func (repository *SQLiteRepository) DeleteByVendor(vendorID string) error {
+	_, err := repository.db.Exec(`DELETE FROM clients WHERE vendor_id = ?`, vendorID)
+	return err
+}

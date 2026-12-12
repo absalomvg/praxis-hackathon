@@ -51,6 +51,8 @@ type Repository interface {
 	Update(Client) (Client, error)
 	List(vendorID string) ([]Client, error)
 	Find(vendorID, clientID string) (Client, bool, error)
+	// DeleteByVendor borra todos los clientes del vendedor (rollback de un alta fallida).
+	DeleteByVendor(vendorID string) error
 }
 
 // Vendors indica si el alta del vendedor existe. No la modifica.

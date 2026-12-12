@@ -178,6 +178,10 @@ func (adapter onboardingClients) SaveFirst(vendorID string, customer onbdomain.C
 	return adapter.directory.SaveFirst(vendorID, customer.Name, customer.Phone, customer.Email)
 }
 
+func (adapter onboardingClients) RemoveForVendor(vendorID string) error {
+	return adapter.directory.RemoveForVendor(vendorID)
+}
+
 func (adapter onboardingClients) First(vendorID string) (onbdomain.Customer, bool, error) {
 	record, found, err := adapter.directory.First(vendorID)
 	if err != nil || !found {

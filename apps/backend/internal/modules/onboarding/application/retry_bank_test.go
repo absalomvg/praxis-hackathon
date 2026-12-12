@@ -27,6 +27,8 @@ func (clients storedClients) First(string) (domain.Customer, bool, error) {
 	return clients.customer, true, nil
 }
 
+func (clients storedClients) RemoveForVendor(string) error { return nil }
+
 func retryUser() domain.User {
 	return domain.User{
 		ID: "vendor-1", Name: "Ana", Profession: "Electricista", RFC: "AAAA010101AAA",

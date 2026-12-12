@@ -113,3 +113,8 @@ func (service *Service) knownVendor(vendorID string) error {
 	}
 	return nil
 }
+
+// RemoveForVendor borra los clientes del vendedor cuando su alta se revierte.
+func (service *Service) RemoveForVendor(vendorID string) error {
+	return service.repository.DeleteByVendor(vendorID)
+}
