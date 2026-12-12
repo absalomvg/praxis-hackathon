@@ -54,7 +54,7 @@ func TestMigrationsUpgradeLegacyPaymentsToChargesAndAttempts(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("old-link: %v %v", found, err)
 	}
-	if link.Status != definitions.ChargePaid || link.PaidMethod != definitions.PaidCard || link.PaidAt != "2026-11-03T09:00:00Z" ||
+	if link.Status != definitions.ChargePaid || link.PaidCents != 5000 || link.PaidMethod != definitions.PaidCard || link.PaidAt != "2026-11-03T09:00:00Z" ||
 		link.ReminderCount != 2 || link.DueDate != "2026-11-30" || link.Attempt.Status != definitions.AttemptPaid ||
 		link.Attempt.LinkURL != "https://pay.example/x" || link.Attempt.ExpiresAt != "" {
 		t.Fatalf("old-link converted: %+v", link)
@@ -75,7 +75,10 @@ func TestMigrationsUpgradeLegacyPaymentsToChargesAndAttempts(t *testing.T) {
 		t.Fatalf("old-qr history backfilled: %v %+v", err, events)
 	}
 	var version int
-	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations WHERE module = 'payments'`).Scan(&version); err != nil || version != 3 {
+	if qr.PaidCents != 0 || qr.Note != "" || len(qr.Tags) != 0 {
+		t.Fatalf("old-qr note and balance: %+v", qr)
+	}
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations WHERE module = 'payments'`).Scan(&version); err != nil || version != 4 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	if _, err := NewSQLiteRepository(db); err != nil {

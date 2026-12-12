@@ -245,6 +245,38 @@ func (repository *SQLiteRepository) RecordBankAccount(user domain.User) (domain.
 }
 
 // Find arma el vendedor desde su persona, su negocio y su cuenta. El cliente lo adjunta la lectura.
+// BanksToRefresh lists businesses with a Pey bank id whose CoDi status can still change.
+func (repository *SQLiteRepository) BanksToRefresh() ([]domain.User, error) {
+	rows, err := repository.vendors.Query(`SELECT vendors.id, vendors.name, vendors.profession, vendors.plan,
+		businesses.business_name, businesses.business_activity, businesses.rfc, businesses.tax_regime,
+		bank_accounts.clabe, bank_accounts.codi_status, bank_accounts.bank_account_id
+		FROM vendors
+		JOIN businesses ON businesses.vendor_id = vendors.id
+		JOIN bank_accounts ON bank_accounts.vendor_id = vendors.id
+		WHERE bank_accounts.bank_account_id <> ''
+		  AND bank_accounts.codi_status NOT IN (?, ?)`, definitions.CodiActive, definitions.CodiError)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	users := make([]domain.User, 0)
+	for rows.Next() {
+		var user domain.User
+		var taxRegime sql.NullString
+		if err := rows.Scan(
+			&user.ID, &user.Name, &user.Profession, &user.Plan, &user.BusinessName, &user.BusinessActivity, &user.RFC, &taxRegime,
+			&user.CLABE, &user.CodiStatus, &user.BankAccountID,
+		); err != nil {
+			return nil, err
+		}
+		if taxRegime.Valid {
+			user.TaxRegime = domain.CopyText(&taxRegime.String)
+		}
+		users = append(users, cloneUser(user))
+	}
+	return users, rows.Err()
+}
+
 func (repository *SQLiteRepository) Find(id string) (domain.User, bool) {
 	return repository.findOne(`vendors.id = ?`, id)
 }

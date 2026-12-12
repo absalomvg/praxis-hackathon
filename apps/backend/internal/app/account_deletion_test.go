@@ -11,6 +11,7 @@ import (
 	accdomain "contractors-platform/backend/internal/modules/accounts/domain"
 	accinfra "contractors-platform/backend/internal/modules/accounts/infrastructure"
 	clientsinfra "contractors-platform/backend/internal/modules/clients/infrastructure"
+	groupsinfra "contractors-platform/backend/internal/modules/groups/infrastructure"
 	"contractors-platform/backend/internal/modules/onboarding/infrastructure"
 	paydefs "contractors-platform/backend/internal/modules/payments/definitions"
 	paymentsdomain "contractors-platform/backend/internal/modules/payments/domain"
@@ -21,12 +22,14 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	onbRepo := infrastructure.NewMemoryRepository()
 	accRepo := accinfra.NewMemoryRepository()
 	clientsRepo := clientsinfra.NewMemoryRepository()
+	groupsRepo := groupsinfra.NewMemoryRepository()
 	paymentsRepo := paymentsinfra.NewMemoryRepository()
 	mailer := &spyMailer{}
 	handler, err := NewWith(Dependencies{
 		Onboardings: onbRepo,
 		Accounts:    accRepo,
 		Clients:     clientsRepo,
+		Groups:      groupsRepo,
 		Payments:    paymentsRepo,
 		Banks:       infrastructure.NewUnavailablePey(),
 		Hasher:      accounts.NewPBKDF2Hasher(1_000),
@@ -56,6 +59,13 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	_ = json.Unmarshal(listed.Body.Bytes(), &clients)
 	if listed.Code != http.StatusOK || len(clients) != 1 {
 		t.Fatalf("clients: %d %s", listed.Code, listed.Body)
+	}
+	grouped := doJSON(handler, http.MethodPost, "/api/contractors/"+vendor.ID+"/groups", map[string]any{
+		"name": "Mensuales", "description": "", "defaultConcept": "Iguala",
+		"unitAmountCents": 10000, "memberIds": []string{clients[0].ClientID},
+	}, cookie)
+	if grouped.Code != http.StatusCreated {
+		t.Fatalf("group: %d %s", grouped.Code, grouped.Body)
 	}
 	archived := doJSON(handler, http.MethodPost, clientsPath+"/"+clients[0].ClientID+"/archive", nil, cookie)
 	if archived.Code != http.StatusOK {
@@ -113,6 +123,9 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	}
 	if rows, err := clientsRepo.List(vendor.ID); err != nil || len(rows) != 0 {
 		t.Fatalf("clients survived: %v %+v", err, rows)
+	}
+	if groups, err := groupsRepo.ListGroups(vendor.ID); err != nil || len(groups) != 0 {
+		t.Fatalf("groups survived: %v %+v", err, groups)
 	}
 	if charges, err := paymentsRepo.ListByVendor(vendor.ID); err != nil || len(charges) != 0 {
 		t.Fatalf("charges survived: %v %+v", err, charges)

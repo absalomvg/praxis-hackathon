@@ -8,6 +8,8 @@ import (
 	accinfra "contractors-platform/backend/internal/modules/accounts/infrastructure"
 	"contractors-platform/backend/internal/modules/clients"
 	clientsinfra "contractors-platform/backend/internal/modules/clients/infrastructure"
+	"contractors-platform/backend/internal/modules/groups"
+	groupsinfra "contractors-platform/backend/internal/modules/groups/infrastructure"
 	"contractors-platform/backend/internal/modules/onboarding/domain"
 	"contractors-platform/backend/internal/modules/onboarding/infrastructure"
 	paymentsdomain "contractors-platform/backend/internal/modules/payments/domain"
@@ -17,6 +19,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -86,12 +89,51 @@ func main() {
 	var onbRepo domain.Repository = infrastructure.NewMemoryRepository()
 	var accRepo accdomain.Repository = accinfra.NewMemoryRepository()
 	var clientsRepo clients.Repository = clientsinfra.NewMemoryRepository()
+	var groupsRepo groups.Repository = groupsinfra.NewMemoryRepository()
 	var clientVendors clients.Vendors
 	var paymentsRepo paymentsdomain.Repository = paymentsinfra.NewMemoryRepository()
 	var paymentVendors paymentsdomain.VendorSource
 
-	// DATABASE_PATH is the vendor & accounts database. Clients and payments live beside it unless their paths are set.
-	if path := os.Getenv("DATABASE_PATH"); path != "" {
+	// DATABASE_URL is one remote libSQL database for every module. DATABASE_PATH keeps the local files.
+	if remote := os.Getenv("DATABASE_URL"); remote != "" {
+		shared, err := database.OpenLibSQL(remote)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer shared.Close()
+		onbSQLite, err := infrastructure.NewSQLiteRepository(shared)
+		if err != nil {
+			log.Fatal(err)
+		}
+		accSQLite, err := accinfra.NewSQLiteRepository(shared)
+		if err != nil {
+			log.Fatal(err)
+		}
+		clientsSQLite, err := clientsinfra.NewSQLiteRepository(shared)
+		if err != nil {
+			log.Fatal(err)
+		}
+		paymentsSQLite, err := paymentsinfra.NewSQLiteRepository(shared)
+		if err != nil {
+			log.Fatal(err)
+		}
+		groupsSQLite, err := groupsinfra.NewSQLiteRepository(shared)
+		if err != nil {
+			log.Fatal(err)
+		}
+		onbRepo = onbSQLite
+		accRepo = accSQLite
+		clientsRepo = clientsSQLite
+		groupsRepo = groupsSQLite
+		clientVendors = clientsinfra.NewSQLiteVendors(shared)
+		paymentsRepo = paymentsSQLite
+		paymentVendors = paymentsinfra.NewSQLiteVendors(shared)
+		host := "remote"
+		if parsed, err := url.Parse(remote); err == nil && parsed.Host != "" {
+			host = parsed.Host
+		}
+		log.Printf("Using Turso at %s", host)
+	} else if path := os.Getenv("DATABASE_PATH"); path != "" {
 		vendors, err := database.OpenSQLite(path)
 		if err != nil {
 			log.Fatal(err)
@@ -135,13 +177,28 @@ func main() {
 			log.Fatal(err)
 		}
 
+		groupsPath := os.Getenv("GROUPS_DATABASE_PATH")
+		if groupsPath == "" {
+			groupsPath = filepath.Join(filepath.Dir(path), "groups.db")
+		}
+		groupsDB, err := database.OpenSQLite(groupsPath)
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer groupsDB.Close()
+		groupsSQLite, err := groupsinfra.NewSQLiteRepository(groupsDB)
+		if err != nil {
+			log.Fatal(err)
+		}
+
 		onbRepo = onbSQLite
 		accRepo = accSQLite
 		clientsRepo = clientsSQLite
+		groupsRepo = groupsSQLite
 		clientVendors = clientsinfra.NewSQLiteVendors(vendors)
 		paymentsRepo = paymentsSQLite
 		paymentVendors = paymentsinfra.NewSQLiteVendors(vendors)
-		log.Printf("Using SQLite vendors at %s, clients at %s, payments at %s", path, clientsPath, paymentsPath)
+		log.Printf("Using SQLite vendors at %s, clients at %s, payments at %s, groups at %s", path, clientsPath, paymentsPath, groupsPath)
 	}
 
 	handler, err := app.NewWith(app.Dependencies{
@@ -149,6 +206,7 @@ func main() {
 		Accounts:       accRepo,
 		Clients:        clientsRepo,
 		ClientVendors:  clientVendors,
+		Groups:         groupsRepo,
 		Payments:       paymentsRepo,
 		PaymentVendors: paymentVendors,
 		Collector:      collector,
@@ -177,6 +235,7 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	app.StartBankRefresh(ctx, onbRepo, banks)
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)

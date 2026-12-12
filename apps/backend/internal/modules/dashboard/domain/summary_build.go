@@ -148,7 +148,7 @@ func Summarize(input SummaryInput) Summary {
 		if charge.Status != ChargeStatusPending {
 			continue
 		}
-		outstanding.Amount += charge.AmountCents
+		outstanding.Amount += Remainder(charge)
 		outstanding.Count++
 		if charge.CustomerID != "" {
 			outstandingCustomers[charge.CustomerID] = struct{}{}
@@ -157,7 +157,7 @@ func Summarize(input SummaryInput) Summary {
 				row = &Debtor{CustomerID: charge.CustomerID, Name: charge.CustomerName}
 				debtors[charge.CustomerID] = row
 			}
-			row.AmountCents += charge.AmountCents
+			row.AmountCents += Remainder(charge)
 			if charge.DueDate != "" && (row.OldestDueDate == "" || charge.DueDate < row.OldestDueDate) {
 				row.OldestDueDate = charge.DueDate
 			}
@@ -165,7 +165,7 @@ func Summarize(input SummaryInput) Summary {
 		if !Overdue(charge, input.Today) {
 			continue
 		}
-		overdue.Amount += charge.AmountCents
+		overdue.Amount += Remainder(charge)
 		overdue.Count++
 		if charge.DueDate != "" && (oldestDue == "" || charge.DueDate < oldestDue) {
 			oldestDue = charge.DueDate

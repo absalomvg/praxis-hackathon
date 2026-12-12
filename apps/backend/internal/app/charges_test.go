@@ -201,7 +201,7 @@ func TestDashboardChargesReadTheRealCharges(t *testing.T) {
 	}
 	row := page.Charges[0]
 	if row.Status != "pending" || row.Version != 1 || row.CustomerName != "Luis" || row.DueDate != nil ||
-		strings.Join(row.EditableFields, ",") != "concept,dueDate,amountCents" || row.Tags == nil {
+		strings.Join(row.EditableFields, ",") != "concept,dueDate,amountCents,note,tags" || row.Tags == nil {
 		t.Fatalf("row: %+v", row)
 	}
 
@@ -394,15 +394,18 @@ func TestDashboardChargeActionsGoThroughPayments(t *testing.T) {
 	expectCode("stale version", doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 1, "concept": "Otro"}, h.cookie), http.StatusConflict, "version_conflict")
 	expectCode("amount during live QR", doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 2, "amountCents": 50000}, h.cookie), http.StatusConflict, "payment_in_progress")
 	expectCode("manual during live QR", doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 2, "method": "cash"}, h.cookie), http.StatusConflict, "payment_in_progress")
-	expectCode("note not supported", doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 2, "note": "hola"}, h.cookie), http.StatusUnprocessableEntity, "")
-	expectCode("bad manual method", doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 2, "method": "codi"}, h.cookie), http.StatusUnprocessableEntity, "")
+	noted := doJSON(h.handler, http.MethodPatch, base, map[string]any{"version": 2, "note": "hola", "tags": []string{"Obra"}}, h.cookie)
+	if noted.Code != http.StatusOK || read(noted).Version != 3 {
+		t.Fatalf("note: %d %s", noted.Code, noted.Body)
+	}
+	expectCode("bad manual method", doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 3, "method": "codi"}, h.cookie), http.StatusUnprocessableEntity, "")
 
 	h.clock.Advance(7 * time.Minute)
-	paid := doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 2, "method": "cash"}, h.cookie)
-	if paid.Code != http.StatusOK || read(paid).Status != "paid" || read(paid).PaymentMethod == nil || *read(paid).PaymentMethod != "cash" || len(read(paid).EditableFields) != 0 {
+	paid := doJSON(h.handler, http.MethodPost, base+"/manual-payment", map[string]any{"version": 3, "method": "cash"}, h.cookie)
+	if paid.Code != http.StatusOK || read(paid).Status != "paid" || read(paid).PaymentMethod == nil || *read(paid).PaymentMethod != "cash" || !strings.Contains(paid.Body.String(), `"note"`) {
 		t.Fatalf("manual payment: %d %s", paid.Code, paid.Body)
 	}
-	expectCode("cancel a paid charge", doJSON(h.handler, http.MethodPost, base+"/cancel", map[string]any{"version": 3}, h.cookie), http.StatusConflict, "charge_not_cancellable")
+	expectCode("cancel a paid charge", doJSON(h.handler, http.MethodPost, base+"/cancel", map[string]any{"version": 4}, h.cookie), http.StatusConflict, "charge_not_cancellable")
 
 	second := h.createQR(t)
 	cancelled := doJSON(h.handler, http.MethodPost, "/api/contractors/"+h.vendor+"/dashboard/charges/"+second.ID+"/cancel", map[string]any{"version": 1, "reason": "duplicado"}, h.cookie)

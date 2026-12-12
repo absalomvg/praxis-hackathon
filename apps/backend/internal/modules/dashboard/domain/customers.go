@@ -52,9 +52,9 @@ func NewCustomerRow(customer Customer, charges []Charge, today string) CustomerR
 	for _, charge := range charges {
 		switch charge.Status {
 		case ChargeStatusPending:
-			row.OutstandingCents += charge.AmountCents
+			row.OutstandingCents += Remainder(charge)
 			if Overdue(charge, today) {
-				row.OverdueCents += charge.AmountCents
+				row.OverdueCents += Remainder(charge)
 				if row.OldestDueDate == "" || charge.DueDate < row.OldestDueDate {
 					row.OldestDueDate = charge.DueDate
 				}

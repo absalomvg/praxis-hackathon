@@ -51,6 +51,27 @@ func zone() *time.Location {
 
 // Overdue reports whether a charge is pending past its due date. Charges without a due date
 // are never overdue.
+// Remainder is what the customer still owes. A paid charge has none.
+func Remainder(charge Charge) int64 {
+	if charge.PaidCents <= 0 {
+		return charge.AmountCents
+	}
+	if charge.PaidCents >= charge.AmountCents {
+		return 0
+	}
+	return charge.AmountCents - charge.PaidCents
+}
+
+func hasTag(tags []string, tag string) bool {
+	tag = strings.ToLower(strings.TrimSpace(tag))
+	for _, item := range tags {
+		if item == tag {
+			return true
+		}
+	}
+	return false
+}
+
 func Overdue(charge Charge, today string) bool {
 	return charge.Status == ChargeStatusPending && charge.DueDate != "" && charge.DueDate < today
 }
@@ -92,8 +113,8 @@ func QueryCharges(charges []Charge, query ChargeQuery, today string) ChargesPage
 		if query.CustomerID != "" && charge.CustomerID != query.CustomerID {
 			continue
 		}
-		if query.Tag != "" {
-			continue // Charges have no tags in the MVP: a tag filter matches nothing.
+		if query.Tag != "" && !hasTag(charge.Tags, query.Tag) {
+			continue
 		}
 		if search != "" && !strings.Contains(fold(charge.Concept), search) && !strings.Contains(fold(charge.CustomerName), search) {
 			continue

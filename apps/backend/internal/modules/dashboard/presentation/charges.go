@@ -10,6 +10,7 @@ type ChargeResponse struct {
 	CustomerName   string                `json:"customerName"`
 	Concept        string                `json:"concept"`
 	AmountCents    int64                 `json:"amountCents"`
+	PaidCents      int64                 `json:"paidCents"`
 	DueDate        *string               `json:"dueDate"`
 	Status         domain.ChargeStatus   `json:"status"`
 	Overdue        bool                  `json:"overdue"`
@@ -53,10 +54,11 @@ type UpdateChargeRequest struct {
 }
 
 type ManualPaymentRequest struct {
-	Version int64                `json:"version"`
-	Method  domain.PaymentMethod `json:"method"`
-	PaidAt  *string              `json:"paidAt,omitempty"`
-	Note    *string              `json:"note,omitempty"`
+	Version     int64                `json:"version"`
+	Method      domain.PaymentMethod `json:"method"`
+	PaidAt      *string              `json:"paidAt,omitempty"`
+	AmountCents *int64               `json:"amountCents,omitempty"`
+	Note        *string              `json:"note,omitempty"`
 }
 
 type CancelChargeRequest struct {

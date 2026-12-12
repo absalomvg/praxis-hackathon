@@ -8,6 +8,8 @@ import (
 	"contractors-platform/backend/internal/modules/clients"
 	clientsinfra "contractors-platform/backend/internal/modules/clients/infrastructure"
 	"contractors-platform/backend/internal/modules/dashboard"
+	"contractors-platform/backend/internal/modules/groups"
+	groupsinfra "contractors-platform/backend/internal/modules/groups/infrastructure"
 	"contractors-platform/backend/internal/modules/onboarding"
 	onbdef "contractors-platform/backend/internal/modules/onboarding/definitions"
 	onbdomain "contractors-platform/backend/internal/modules/onboarding/domain"
@@ -28,6 +30,7 @@ type Dependencies struct {
 	Accounts       accdomain.Repository
 	Clients        clients.Repository
 	ClientVendors  clients.Vendors
+	Groups         groups.Repository
 	Payments       paymentsdomain.Repository
 	PaymentVendors paymentsdomain.VendorSource
 	Collector      paymentsdomain.Collector
@@ -65,6 +68,9 @@ func New() http.Handler {
 func NewWith(deps Dependencies) (http.Handler, error) {
 	if deps.Clients == nil {
 		deps.Clients = clientsinfra.NewMemoryRepository()
+	}
+	if deps.Groups == nil {
+		deps.Groups = groupsinfra.NewMemoryRepository()
 	}
 	if deps.ClientVendors == nil {
 		deps.ClientVendors = vendorGate{repository: deps.Onboardings}
@@ -113,12 +119,17 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, deps.ProContractorIDs, acc.Guard)
 	plans.source = onb.Plans
 	charges := payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled}, deps.Clock, acc.Guard)
+	automation := groups.Register(mux, deps.Groups, groupsMembers{directory: directory}, groupsCharger{charges: charges}, deps.Clock, acc.Guard)
+	eraser.groups = automation.RemoveForVendor
 	eraser.payments = charges.RemoveForVendor
 	eraser.clients = directory
 	eraser.onboarding = onb.Remove
 	dashboard.Register(mux, dashboardSources(onb.Reader, onb.Plans, charges, directory, deps.Clock), acc.Guard)
 
 	if err := seedDemo(context.Background(), acc.Demo, onb.Seed); err != nil {
+		return nil, err
+	}
+	if err := seedDemoGroups(deps.Policy, deps.Accounts, directory, automation); err != nil {
 		return nil, err
 	}
 	return mux, nil
@@ -166,29 +177,83 @@ type refreshingVendorSource struct {
 
 func (source refreshingVendorSource) Account(vendorID string) (paymentsdomain.Account, bool, error) {
 	account, found, err := source.base.Account(vendorID)
-	if err != nil || !found || account.BankAccountID == "" || account.CodiStatus == onbdef.CodiActive {
+	if err != nil || !found || account.BankAccountID == "" || bankRefreshSettled(account.CodiStatus) {
 		return account, found, err
+	}
+	syncBankStatus(source.repository, source.lookup, vendorID)
+	return source.base.Account(vendorID)
+}
+
+func bankRefreshSettled(status string) bool {
+	return status == onbdef.CodiActive || status == onbdef.CodiError
+}
+
+// syncBankStatus asks Pey for the current CLABE status and lets onboarding store it.
+// ACTIVE and ERROR are left alone.
+func syncBankStatus(repository onbdomain.Repository, lookup bankStatusLookup, vendorID string) {
+	user, found := repository.Find(vendorID)
+	if !found || user.BankAccountID == "" || bankRefreshSettled(user.CodiStatus) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	payload, lookupErr := source.lookup.Lookup(ctx, account.BankAccountID)
+	payload, lookupErr := lookup.Lookup(ctx, user.BankAccountID)
 	if lookupErr != nil {
-		log.Printf("payments: lookup bank status %s (%s): %v", vendorID, account.BankAccountID, lookupErr)
-		return account, true, nil
+		log.Printf("payments: lookup bank status %s (%s): %v", vendorID, user.BankAccountID, lookupErr)
+		return
 	}
 	refreshed, ok := onbdomain.DecodeBankAccount(payload)
-	if !ok || refreshed.Status == account.CodiStatus {
-		return account, true, nil
+	if !ok || refreshed.Status == user.CodiStatus {
+		return
 	}
-	account.CodiStatus = refreshed.Status
-	if user, ok := source.repository.Find(vendorID); ok {
-		if updated, attachOK := onbdomain.AttachBankAccount(user, refreshed); attachOK {
-			if _, saveErr := source.repository.RecordBankAccount(updated); saveErr != nil {
-				log.Printf("payments: update refreshed bank status %s: %v", vendorID, saveErr)
+	updated, attachOK := onbdomain.AttachBankAccount(user, refreshed)
+	if !attachOK {
+		return
+	}
+	if _, saveErr := repository.RecordBankAccount(updated); saveErr != nil {
+		log.Printf("payments: update refreshed bank status %s: %v", vendorID, saveErr)
+	}
+}
+
+type bankRefreshList interface {
+	BanksToRefresh() ([]onbdomain.User, error)
+}
+
+// StartBankRefresh looks up Pey about once a minute for onboarded businesses whose bank
+// account exists and whose CoDi status is still pending. ACTIVE and ERROR stop the lookups.
+func StartBankRefresh(ctx context.Context, repository onbdomain.Repository, banks any) {
+	lookup, ok := banks.(bankStatusLookup)
+	if !ok || lookup == nil || repository == nil {
+		return
+	}
+	go func() {
+		refreshPendingBanks(repository, lookup)
+		ticker := time.NewTicker(time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				refreshPendingBanks(repository, lookup)
 			}
 		}
+	}()
+}
+
+func refreshPendingBanks(repository onbdomain.Repository, lookup bankStatusLookup) {
+	list, ok := repository.(bankRefreshList)
+	if !ok {
+		return
 	}
-	return account, true, nil
+	users, err := list.BanksToRefresh()
+	if err != nil {
+		log.Printf("onboarding: list bank refreshes: %v", err)
+		return
+	}
+	for _, user := range users {
+		syncBankStatus(repository, lookup, user.ID)
+	}
 }
 
 // clientPlans adapts onboarding.Plans to clients.Plans. source is set right after onboarding
@@ -254,4 +319,30 @@ func (adapter paymentsClients) List(vendorID string) ([]paymentsdomain.Client, e
 
 func paymentClient(record clients.Record) paymentsdomain.Client {
 	return paymentsdomain.Client{ID: record.ID, Name: record.Name, Phone: record.Phone, Email: record.Email, Archived: record.Archived}
+}
+
+type groupsMembers struct{ directory clients.Directory }
+
+func (adapter groupsMembers) Find(vendorID, clientID string) (groups.Member, bool, error) {
+	record, found, err := adapter.directory.Find(vendorID, clientID)
+	if errors.Is(err, clients.ErrVendorNotFound) {
+		return groups.Member{}, false, groups.ErrVendorNotFound
+	}
+	if err != nil || !found {
+		return groups.Member{}, false, err
+	}
+	return groups.Member{ID: record.ID, Name: record.Name, Archived: record.Archived}, true, nil
+}
+
+type groupsCharger struct{ charges payments.Module }
+
+func (adapter groupsCharger) Create(ctx context.Context, charge groups.Charge) (string, map[string]string, error) {
+	id, fields, err := adapter.charges.CreateCharge(ctx, payments.CreateCharge{
+		VendorID: charge.VendorID, ClientID: charge.ClientID, Concept: charge.Concept,
+		AmountCents: charge.AmountCents, DueDate: charge.DueDate, Method: charge.Method,
+	})
+	if errors.Is(err, paymentsdomain.ErrCollector) {
+		return "", fields, groups.ErrCollector
+	}
+	return id, fields, err
 }

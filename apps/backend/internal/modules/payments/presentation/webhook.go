@@ -65,18 +65,6 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 			return
 		}
 
-		if ledger != nil && webhookID != "" {
-			duplicate, err := ledger.RecordWebhook(webhookID)
-			if err != nil {
-				writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
-				return
-			}
-			if duplicate {
-				writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
-				return
-			}
-		}
-
 		if ledger == nil {
 			writeJSON(writer, http.StatusOK, map[string]any{"status": "ignored"})
 			return
@@ -84,13 +72,28 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 
 		peyRef, internalRef, shouldSettle := resolveSettlementTarget(event)
 		if !shouldSettle {
+			if webhookID != "" {
+				duplicate, err := ledger.RecordWebhook(webhookID)
+				if err != nil {
+					writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+					return
+				}
+				if duplicate {
+					writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
+					return
+				}
+			}
 			writeJSON(writer, http.StatusOK, map[string]any{"status": "acknowledged", "type": event.Type})
 			return
 		}
 
-		settled, matched, err := ledger.SettleByReference(peyRef, internalRef, now().UTC().Format(time.RFC3339Nano))
+		settled, matched, duplicate, err := ledger.AcceptSettlement(webhookID, peyRef, internalRef, now().UTC().Format(time.RFC3339Nano))
 		if err != nil {
 			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+			return
+		}
+		if duplicate {
+			writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
 			return
 		}
 		if !matched {

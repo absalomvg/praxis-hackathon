@@ -2,30 +2,20 @@ package presentation
 
 import "net/http"
 
-// UpdateCharge serves PATCH /charges/{chargeId}. Notes and tags are not supported yet.
+// UpdateCharge serves PATCH /charges/{chargeId}. Note and tags are editable in every status.
 func (handler *Handler) UpdateCharge(writer http.ResponseWriter, request *http.Request) {
 	var body UpdateChargeRequest
 	if !readBody(writer, request, &body) {
 		return
 	}
-	if body.Note != nil || body.Tags != nil {
-		fields := map[string]string{}
-		if body.Note != nil {
-			fields["note"] = messageNotSupportedYet
-		}
-		if body.Tags != nil {
-			fields["tags"] = messageNotSupportedYet
-		}
-		writeJSON(writer, http.StatusUnprocessableEntity, ErrorResponse{Message: messageInvalidCharge, Errors: fields})
-		return
-	}
 	charge, fieldErrors, err := handler.service.UpdateCharge(
 		request.PathValue(PathParamContractorID), request.PathValue(PathParamChargeID),
-		int(body.Version), body.Concept, body.DueDate, body.AmountCents)
+		int(body.Version), body.Concept, body.DueDate, body.AmountCents, body.Note, body.Tags)
 	handler.writeCharge(writer, chargeResult{charge: charge, fieldErrors: fieldErrors, err: err})
 }
 
-// RecordManualPayment serves POST /charges/{chargeId}/manual-payment. The note is not stored yet.
+// RecordManualPayment serves POST /charges/{chargeId}/manual-payment.
+// amountCents omitted pays the remainder. A smaller amount leaves the charge pending.
 func (handler *Handler) RecordManualPayment(writer http.ResponseWriter, request *http.Request) {
 	var body ManualPaymentRequest
 	if !readBody(writer, request, &body) {
@@ -36,7 +26,7 @@ func (handler *Handler) RecordManualPayment(writer http.ResponseWriter, request 
 		paidAt = *body.PaidAt
 	}
 	charge, fieldErrors, err := handler.service.RecordManualPayment(
-		request.PathValue(PathParamContractorID), request.PathValue(PathParamChargeID), int(body.Version), body.Method, paidAt)
+		request.PathValue(PathParamContractorID), request.PathValue(PathParamChargeID), int(body.Version), body.Method, paidAt, body.AmountCents, body.Note)
 	handler.writeCharge(writer, chargeResult{charge: charge, fieldErrors: fieldErrors, err: err})
 }
 

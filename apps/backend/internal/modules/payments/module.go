@@ -1,6 +1,7 @@
 package payments
 
 import (
+	"context"
 	"contractors-platform/backend/internal/modules/payments/application"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"contractors-platform/backend/internal/modules/payments/presentation"
@@ -18,7 +19,10 @@ type Charge struct {
 	ClientPhone    string
 	Concept        string
 	AmountCents    int64
+	PaidCents      int64
 	DueDate        string
+	Note           string
+	Tags           []string
 	Status         string
 	Version        int
 	PaidMethod     string
@@ -60,8 +64,8 @@ type Ledger interface {
 // Commands cambia cobros del vendedor. Los errores son los de abajo o fieldErrors (422).
 type Commands interface {
 	Cancel(vendorID, chargeID string, version int) (Charge, error)
-	PayManually(vendorID, chargeID string, version int, method, paidAt string) (Charge, map[string]string, error)
-	Edit(vendorID, chargeID string, version int, concept, dueDate *string, amountCents *int64) (Charge, map[string]string, error)
+	PayManually(vendorID, chargeID string, version int, method, paidAt string, amountCents *int64, note *string) (Charge, map[string]string, error)
+	Edit(vendorID, chargeID string, version int, concept, dueDate *string, amountCents *int64, note *string, tags *[]string) (Charge, map[string]string, error)
 }
 
 // Errores públicos de Commands.
@@ -74,18 +78,30 @@ var (
 	ErrPaymentInProgress = domain.ErrPaymentInProgress
 )
 
+// CreateCharge es el cobro que otro módulo pide crear. El método es PAYMENT_LINK o CODI_PUSH.
+type CreateCharge struct {
+	VendorID    string
+	ClientID    string
+	Concept     string
+	AmountCents int64
+	DueDate     string
+	Method      string
+}
+
 // Module expone las capacidades públicas del módulo de cobros.
 type Module struct {
 	Ledger   Ledger
 	Commands Commands
 	// RemoveForVendor borra cobros, intentos y bitácora del vendedor.
 	RemoveForVendor func(vendorID string) error
+	create          *application.CreatePayment
 }
 
 // Register publica crear, listar y leer cobros, recordar (POST .../remind), pedir otro intento
 // en Pey (POST .../attempts) y el webhook de Pey, y devuelve la lectura y los comandos públicos.
 func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links, webhooks domain.WebhookPolicy, now func() time.Time, guard access.Guard) Module {
-	handler := presentation.New(application.NewCreatePayment(repository, vendors, clients, collector, links, now))
+	create := application.NewCreatePayment(repository, vendors, clients, collector, links, now)
+	handler := presentation.New(create)
 	read := application.NewReadPayment(repository, now)
 	actions := application.NewChargeActions(repository, now)
 	removal := application.NewRemoval(repository)
@@ -99,7 +115,20 @@ func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.V
 		Ledger:          ledger{read: application.NewLedger(repository)},
 		Commands:        commands{actions: actions},
 		RemoveForVendor: removal.ForVendor,
+		create:          create,
 	}
+}
+
+// CreateCharge pide el cobro a Pey y lo guarda. fieldErrors es 422; ErrCollector es fallo de Pey.
+func (module Module) CreateCharge(ctx context.Context, input CreateCharge) (string, map[string]string, error) {
+	if module.create == nil {
+		return "", nil, domain.ErrCollector
+	}
+	view, fields, err := module.create.Create(ctx, domain.Request{
+		VendorID: input.VendorID, ClientID: input.ClientID, Concept: input.Concept,
+		AmountCents: input.AmountCents, DueDate: input.DueDate, Method: input.Method,
+	})
+	return view.ID, fields, err
 }
 
 type ledger struct{ read *application.Ledger }
@@ -138,21 +167,21 @@ func (facade commands) Cancel(vendorID, chargeID string, version int) (Charge, e
 	return toCharge(payment), err
 }
 
-func (facade commands) PayManually(vendorID, chargeID string, version int, method, paidAt string) (Charge, map[string]string, error) {
-	payment, fieldErrors, err := facade.actions.PayManually(vendorID, chargeID, domain.ManualPayment{Version: version, Method: method, PaidAt: paidAt})
+func (facade commands) PayManually(vendorID, chargeID string, version int, method, paidAt string, amountCents *int64, note *string) (Charge, map[string]string, error) {
+	payment, fieldErrors, err := facade.actions.PayManually(vendorID, chargeID, domain.ManualPayment{Version: version, Method: method, PaidAt: paidAt, AmountCents: amountCents, Note: note})
 	return toCharge(payment), fieldErrors, err
 }
 
-func (facade commands) Edit(vendorID, chargeID string, version int, concept, dueDate *string, amountCents *int64) (Charge, map[string]string, error) {
-	payment, fieldErrors, err := facade.actions.Edit(vendorID, chargeID, domain.Edit{Version: version, Concept: concept, DueDate: dueDate, AmountCents: amountCents})
+func (facade commands) Edit(vendorID, chargeID string, version int, concept, dueDate *string, amountCents *int64, note *string, tags *[]string) (Charge, map[string]string, error) {
+	payment, fieldErrors, err := facade.actions.Edit(vendorID, chargeID, domain.Edit{Version: version, Concept: concept, DueDate: dueDate, AmountCents: amountCents, Note: note, Tags: tags})
 	return toCharge(payment), fieldErrors, err
 }
 
 func toCharge(payment domain.Payment) Charge {
 	return Charge{
 		ID: payment.ID, VendorID: payment.VendorID, ClientID: payment.ClientID, ClientName: payment.ClientName,
-		ClientPhone: payment.ClientPhone, Concept: payment.Concept, AmountCents: payment.AmountCents,
-		DueDate: payment.DueDate, Status: payment.Status, Version: payment.Version, PaidMethod: payment.PaidMethod,
+		ClientPhone: payment.ClientPhone, Concept: payment.Concept, AmountCents: payment.AmountCents, PaidCents: payment.PaidCents,
+		DueDate: payment.DueDate, Note: payment.Note, Tags: payment.Tags, Status: payment.Status, Version: payment.Version, PaidMethod: payment.PaidMethod,
 		PaidAt: payment.PaidAt, CancelledAt: payment.CancelledAt, ReminderCount: payment.ReminderCount,
 		LastReminderAt: payment.LastReminderAt, CreatedAt: payment.CreatedAt, UpdatedAt: payment.UpdatedAt,
 		EditableFields: domain.EditableFields(payment),

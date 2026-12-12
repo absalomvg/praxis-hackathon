@@ -64,7 +64,10 @@ type Payment struct {
 	ClientEmail    string
 	Concept        string
 	AmountCents    int64
+	PaidCents      int64
 	DueDate        string
+	Note           string
+	Tags           []string
 	Status         string
 	Version        int
 	PaidMethod     string
@@ -91,7 +94,13 @@ type Repository interface {
 	ListByVendor(vendorID string) ([]Payment, error)
 	// SettleByReference marca pagados el intento que coincide (por id de Pey o id del cobro) y su cobro.
 	SettleByReference(peyID, paymentID, paidAt string) (Payment, bool, error)
+	// AcceptSettlement registra webhookID y marca pagado el cobro en la misma transacción.
+	// duplicate es true si ese id ya estaba guardado. matched es false cuando no hay intento;
+	// el id se guarda solo después de que esa búsqueda responde sin filas. Un webhookID vacío
+	// liquida sin registrar. Un cobro ya pagado guarda el id y devuelve el cobro actual.
+	AcceptSettlement(webhookID, peyID, paymentID, paidAt string) (payment Payment, matched bool, duplicate bool, err error)
 	// RecordWebhook registra webhook-id; true si ya se había procesado.
+	// Lo usan los eventos que no liquidan un cobro. La liquidación usa AcceptSettlement.
 	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
 	// Apply guarda un cambio y su evento solo si el cobro sigue en Change.ExpectedVersion
 	// (ErrVersionConflict si no). Con NewAttempt reemplaza los intentos activos.

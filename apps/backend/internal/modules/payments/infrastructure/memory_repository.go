@@ -87,12 +87,14 @@ func (repository *MemoryRepository) SettleByReference(peyID, paymentID, paidAt s
 	charge := repository.charges[chargeID]
 	if charge.Status != definitions.ChargePaid {
 		attempt := repository.attempts[chargeID][index]
+		collected := charge.AmountCents - charge.PaidCents
 		charge.Status = definitions.ChargePaid
+		charge.PaidCents = charge.AmountCents
 		charge.PaidMethod = domain.PaidMethodFor(attempt.Method)
 		charge.PaidAt = paidAt
 		charge.Version++
 		charge.UpdatedAt = paidAt
-		paid, err := prepareEvent(domain.PaidEvent(charge))
+		paid, err := prepareEvent(domain.PaidEvent(charge, collected))
 		if err != nil {
 			return domain.Payment{}, false, err
 		}
@@ -102,6 +104,54 @@ func (repository *MemoryRepository) SettleByReference(peyID, paymentID, paidAt s
 	}
 	payment, _ := repository.load(chargeID)
 	return payment, true, nil
+}
+
+// AcceptSettlement registra el webhook y liquida el cobro bajo el mismo candado.
+// Si armar el evento falla, el id no queda guardado y el cobro no cambia.
+func (repository *MemoryRepository) AcceptSettlement(webhookID, peyID, paymentID, paidAt string) (domain.Payment, bool, bool, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	if webhookID != "" {
+		if _, exists := repository.webhooks[webhookID]; exists {
+			return domain.Payment{}, false, true, nil
+		}
+	}
+	if paidAt == "" {
+		paidAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	chargeID, index, found := repository.matchAttempt(peyID, paymentID)
+	if !found {
+		repository.rememberWebhook(webhookID)
+		return domain.Payment{}, false, false, nil
+	}
+	charge := repository.charges[chargeID]
+	if charge.Status != definitions.ChargePaid {
+		attempt := repository.attempts[chargeID][index]
+		collected := charge.AmountCents - charge.PaidCents
+		charge.Status = definitions.ChargePaid
+		charge.PaidCents = charge.AmountCents
+		charge.PaidMethod = domain.PaidMethodFor(attempt.Method)
+		charge.PaidAt = paidAt
+		charge.Version++
+		charge.UpdatedAt = paidAt
+		paid, err := prepareEvent(domain.PaidEvent(charge, collected))
+		if err != nil {
+			return domain.Payment{}, false, false, err
+		}
+		repository.charges[chargeID] = charge
+		repository.attempts[chargeID][index].Status = definitions.AttemptPaid
+		repository.events = append(repository.events, paid)
+	}
+	repository.rememberWebhook(webhookID)
+	payment, _ := repository.load(chargeID)
+	return payment, true, false, nil
+}
+
+func (repository *MemoryRepository) rememberWebhook(webhookID string) {
+	if webhookID == "" {
+		return
+	}
+	repository.webhooks[webhookID] = struct{}{}
 }
 
 // RecordWebhook registra el webhook-id de forma idempotente.

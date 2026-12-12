@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Errores de las acciones sobre un cobro. La presentación los traduce a HTTP + ApiError.code.
@@ -35,20 +36,26 @@ type Change struct {
 	Event           Event
 }
 
-// Edit son los campos editables de un cobro pendiente. nil = no se toca; DueDate "" lo quita.
+// Edit son los campos editables. nil = no se toca. Concepto, vencimiento y monto solo en pendiente.
+// Nota y etiquetas se editan en cualquier estado. DueDate "" lo quita. Note "" la borra.
 type Edit struct {
-	Version     int     `json:"version"`
-	Concept     *string `json:"concept,omitempty"`
-	DueDate     *string `json:"dueDate,omitempty"`
-	AmountCents *int64  `json:"amountCents,omitempty"`
+	Version     int       `json:"version"`
+	Concept     *string   `json:"concept,omitempty"`
+	DueDate     *string   `json:"dueDate,omitempty"`
+	AmountCents *int64    `json:"amountCents,omitempty"`
+	Note        *string   `json:"note"`
+	Tags        *[]string `json:"tags,omitempty"`
 }
 
 // ManualPayment es el pago que registra el negocio fuera de Pey.
+// AmountCents nil abona el saldo completo. Un abono menor deja el cobro pendiente.
 type ManualPayment struct {
-	Version int    `json:"version"`
-	Method  string `json:"method"`
-	// PaidAt (RFC 3339) es opcional; por defecto, ahora.
-	PaidAt string `json:"paidAt,omitempty"`
+	Version     int    `json:"version"`
+	Method      string `json:"method"`
+	AmountCents *int64 `json:"amountCents,omitempty"`
+	// PaidAt (RFC 3339) es opcional; por defecto, ahora. Solo se guarda al liquidar el saldo.
+	PaidAt string  `json:"paidAt,omitempty"`
+	Note   *string `json:"note,omitempty"`
 }
 
 // VersionRequest es el cuerpo de las acciones que solo necesitan la versión (cancelar).
@@ -105,6 +112,20 @@ func PayManually(payment Payment, request ManualPayment, now time.Time) (Change,
 			paidAt = parsed
 		}
 	}
+	remainder := payment.AmountCents - payment.PaidCents
+	if remainder < definitions.MinAmountCents {
+		return Change{}, nil, ErrNotPayable
+	}
+	pay := remainder
+	if request.AmountCents != nil {
+		pay = *request.AmountCents
+	}
+	if pay < definitions.MinAmountCents || pay > remainder {
+		fieldErrors[definitions.FieldAmount] = definitions.MessagePartialAmount
+	}
+	if request.Note != nil && utf8.RuneCountInString(strings.TrimSpace(*request.Note)) > definitions.NoteMaxRunes {
+		fieldErrors[definitions.FieldNote] = definitions.MessageNote
+	}
 	if len(fieldErrors) > 0 {
 		return Change{}, fieldErrors, nil
 	}
@@ -113,13 +134,25 @@ func PayManually(payment Payment, request ManualPayment, now time.Time) (Change,
 	}
 	at := formatInstant(now)
 	next := touched(payment, at)
-	next.Status = definitions.ChargePaid
-	next.PaidMethod = method
-	next.PaidAt = formatInstant(paidAt)
-	if next.Attempt.Status == definitions.AttemptActive {
-		next.Attempt.Status = definitions.AttemptSuperseded
+	next.PaidCents += pay
+	if request.Note != nil {
+		next.Note = strings.TrimSpace(*request.Note)
 	}
-	return Change{ExpectedVersion: request.Version, Payment: next, Event: event(next, definitions.EventPaymentReceived, method, nil, next.PaidAt)}, nil, nil
+	if next.PaidCents >= next.AmountCents {
+		next.Status = definitions.ChargePaid
+		next.PaidMethod = method
+		next.PaidAt = formatInstant(paidAt)
+		if next.Attempt.Status == definitions.AttemptActive {
+			next.Attempt.Status = definitions.AttemptSuperseded
+		}
+	}
+	return Change{ExpectedVersion: request.Version, Payment: next, Event: eventAmount(next, definitions.EventPaymentReceived, method, nil, at, pay)}, nil, nil
+}
+
+func eventAmount(payment Payment, kind, method string, fields []string, at string, amount int64) Event {
+	written := event(payment, kind, method, fields, at)
+	written.AmountCents = amount
+	return written
 }
 
 // ApplyEdit cambia concepto, vencimiento o monto de un cobro pendiente. Cambiar el monto con un
@@ -127,9 +160,6 @@ func PayManually(payment Payment, request ManualPayment, now time.Time) (Change,
 func ApplyEdit(payment Payment, edit Edit, now time.Time) (Change, map[string]string, error) {
 	if err := expect(payment, edit.Version); err != nil {
 		return Change{}, nil, err
-	}
-	if payment.Status != definitions.ChargePending {
-		return Change{}, nil, ErrNotEditable
 	}
 	next := payment
 	var fields []string
@@ -146,11 +176,38 @@ func ApplyEdit(payment Payment, edit Edit, now time.Time) (Change, map[string]st
 		next.AmountCents = *edit.AmountCents
 		fields = append(fields, definitions.FieldAmount)
 	}
+	if edit.Note != nil {
+		note := strings.TrimSpace(*edit.Note)
+		if note != payment.Note {
+			next.Note = note
+			fields = append(fields, definitions.FieldNote)
+		}
+	}
+	if edit.Tags != nil {
+		tags, tagError := normalizeTags(*edit.Tags)
+		if tagError != "" {
+			return Change{}, map[string]string{definitions.FieldTags: tagError}, nil
+		}
+		if !sameTags(tags, payment.Tags) {
+			next.Tags = tags
+			fields = append(fields, definitions.FieldTags)
+		}
+	}
+	structural := containsField(fields, definitions.FieldConcept) || containsField(fields, definitions.FieldDueDate) || containsField(fields, definitions.FieldAmount)
+	if payment.Status != definitions.ChargePending && structural {
+		return Change{}, nil, ErrNotEditable
+	}
 	if len(fields) == 0 {
 		return Change{}, map[string]string{definitions.FieldVersion: definitions.MessageNothingToEdit}, nil
 	}
 	if fieldErrors := validate(next, ""); len(fieldErrors) > 0 {
 		return Change{}, fieldErrors, nil
+	}
+	if utf8.RuneCountInString(next.Note) > definitions.NoteMaxRunes {
+		return Change{}, map[string]string{definitions.FieldNote: definitions.MessageNote}, nil
+	}
+	if amountChanged && next.AmountCents < next.PaidCents {
+		return Change{}, map[string]string{definitions.FieldAmount: definitions.MessagePartialAmount}, nil
 	}
 	if amountChanged {
 		if InProgress(payment.Attempt, now) {
@@ -222,12 +279,13 @@ func CanRequestAttempt(payment Payment, now time.Time) error {
 }
 
 // EditableFields son los campos que el negocio puede editar en el cobro ahora mismo (nombres JSON).
-// Solo un cobro pendiente se edita; notas y etiquetas no están en el MVP.
+// Concepto, vencimiento y monto solo mientras está pendiente. Nota y etiquetas, siempre.
 func EditableFields(payment Payment) []string {
+	fields := []string{definitions.FieldNote, definitions.FieldTags}
 	if payment.Status != definitions.ChargePending {
-		return []string{}
+		return fields
 	}
-	return []string{definitions.FieldConcept, definitions.FieldDueDate, definitions.FieldAmount}
+	return append([]string{definitions.FieldConcept, definitions.FieldDueDate, definitions.FieldAmount}, fields...)
 }
 
 // CodeOf es el ApiError.code de un error de acción; vacío si no tiene.
@@ -305,6 +363,47 @@ func touched(payment Payment, at string) Payment {
 	payment.Version++
 	payment.UpdatedAt = at
 	return payment
+}
+
+func containsField(fields []string, name string) bool {
+	for _, field := range fields {
+		if field == name {
+			return true
+		}
+	}
+	return false
+}
+
+func sameTags(left, right []string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func normalizeTags(tags []string) ([]string, string) {
+	if len(tags) > definitions.MaxTags {
+		return nil, definitions.MessageTags
+	}
+	seen := map[string]bool{}
+	normalized := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		tag = strings.ToLower(strings.TrimSpace(tag))
+		if tag == "" || seen[tag] {
+			continue
+		}
+		if utf8.RuneCountInString(tag) > definitions.TagMaxRunes {
+			return nil, definitions.MessageTags
+		}
+		seen[tag] = true
+		normalized = append(normalized, tag)
+	}
+	return normalized, ""
 }
 
 func event(payment Payment, kind, method string, fields []string, at string) Event {

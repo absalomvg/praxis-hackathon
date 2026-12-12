@@ -31,10 +31,13 @@ func CreatedEvent(payment Payment) Event {
 	}
 }
 
-// PaidEvent registra el pago de un cobro con su método de pago.
-func PaidEvent(payment Payment) Event {
+// PaidEvent registra el dinero cobrado en este movimiento, no el monto original del cobro.
+func PaidEvent(payment Payment, amountCents int64) Event {
+	if amountCents <= 0 {
+		amountCents = payment.AmountCents
+	}
 	return Event{
 		PaymentID: payment.ID, VendorID: payment.VendorID, Type: definitions.EventPaymentReceived,
-		AmountCents: payment.AmountCents, Method: payment.PaidMethod, At: payment.PaidAt,
+		AmountCents: amountCents, Method: payment.PaidMethod, At: payment.PaidAt,
 	}
 }
