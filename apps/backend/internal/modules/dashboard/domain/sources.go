@@ -60,6 +60,17 @@ type ChargesSource interface {
 	History(contractorID, chargeID string) ([]ActivityEvent, bool, error)
 }
 
+// PlanInfo is the business's plan as onboarding reports it. Limit 0 means unlimited.
+type PlanInfo struct {
+	Name  Plan
+	Limit int
+}
+
+// PlanSource reads the plan. found is false when the business does not exist.
+type PlanSource interface {
+	Plan(contractorID string) (PlanInfo, bool, error)
+}
+
 // CustomersSource reads the business's active customers, and any single customer.
 type CustomersSource interface {
 	ActiveCustomers(contractorID string) ([]Customer, error)

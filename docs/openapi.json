@@ -1397,7 +1397,7 @@
           "dashboard"
         ],
         "summary": "KPI cards",
-        "description": "Two kinds of figures:\n- **Period** (`collected`, `collectionRate`, `averageDaysToPay`, `reminders`, `commissionSavings`, `paymentMethods`): charges paid or issued between `from` and `to`.\n- **Snapshot at `generatedAt`** (`outstanding`, `overdue`, `customers`, `topDebtors`): current state, not filtered by period.\n\nAll amounts are integer MXN cents. Day boundaries use America/Mexico_City.\n\n**Status:** contract defined; not implemented yet (its data comes from the charges and customers modules).",
+        "description": "Two kinds of figures:\n- **Period** (`collected`, `collectionRate`, `averageDaysToPay`, `reminders`, `commissionSavings`, `paymentMethods`): charges paid or issued between `from` and `to`.\n- **Snapshot at `generatedAt`** (`outstanding`, `overdue`, `customers`, `topDebtors`): current state, not filtered by period.\n\nAll amounts are integer MXN cents. Day boundaries use America/Mexico_City.\n\n**Status:** implemented. Figures come from the payments ledger and the clients directory. The plan and its customer limit come from onboarding.",
         "parameters": [
           {
             "name": "contractorId",

@@ -18,13 +18,35 @@ const DateLayout = "2006-01-02"
 // ErrInvalidCursor is returned for a cursor this build did not issue.
 var ErrInvalidCursor = errors.New("invalid cursor")
 
+// MaxPeriodDays is the largest accepted from..to range.
+const MaxPeriodDays = 366
+
 // Today is the calendar day of now in Timezone.
 func Today(now time.Time) string {
+	return now.In(zone()).Format(DateLayout)
+}
+
+// DayOf is the calendar day of an RFC3339 instant in Timezone. Empty when it cannot be read.
+func DayOf(instant string) string {
+	if instant == "" {
+		return ""
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, instant)
+	if err != nil {
+		parsed, err = time.Parse(time.RFC3339, instant)
+		if err != nil {
+			return ""
+		}
+	}
+	return parsed.In(zone()).Format(DateLayout)
+}
+
+func zone() *time.Location {
 	location, err := time.LoadLocation(Timezone)
 	if err != nil {
-		location = time.FixedZone(Timezone, -6*60*60)
+		return time.FixedZone(Timezone, -6*60*60)
 	}
-	return now.In(location).Format(DateLayout)
+	return location
 }
 
 // Overdue reports whether a charge is pending past its due date. Charges without a due date
