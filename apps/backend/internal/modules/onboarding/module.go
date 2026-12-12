@@ -38,7 +38,7 @@ func Register(
 	guard access.Guard,
 ) Module {
 	read := application.NewReadUser(repository, clients)
-	seed := application.NewSeedUser(repository, clients)
+	seed := application.NewSeedUser(repository, banks, clients)
 	handler := presentation.New(
 		application.NewRegisterUser(repository, banks, owners, clients),
 		application.NewUpdateUser(repository, banks, clients),
