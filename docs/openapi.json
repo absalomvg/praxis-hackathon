@@ -1981,7 +1981,7 @@
           "dashboard"
         ],
         "summary": "Charges table (all customers)",
-        "description": "Every charge of the business with filters. `from`/`to` filter by `dueDate`; without them, no date filter.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Every charge of the business with filters. `from`/`to` filter by `dueDate`; without them, no date filter.",
         "parameters": [
           {
             "name": "contractorId",
@@ -2166,7 +2166,7 @@
           "dashboard"
         ],
         "summary": "Charge detail and timeline",
-        "description": "Use `charge.version` for subsequent updates.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Use `charge.version` for subsequent updates.",
         "parameters": [
           {
             "name": "contractorId",
@@ -4158,10 +4158,7 @@
             "minimum": 0,
             "description": "Amount to collect. Integer MXN cents."
           },
-          "dueDate": {
-            "type": "string",
-            "format": "date"
-          },
+          "dueDate": { "type": ["string", "null"], "format": "date", "description": "Null when the charge has no due date (never overdue)." },
           "status": {
             "$ref": "#/components/schemas/ChargeStatus"
           },
@@ -4231,7 +4228,7 @@
             "items": {
               "$ref": "#/components/schemas/ChargeField"
             },
-            "description": "Fields `updateDashboardCharge` accepts right now. Use it to enable or disable inputs."
+            "description": "Fields `updateDashboardCharge` accepts right now, decided by the payments module. Pending charges: concept, dueDate, amountCents; paid or cancelled: none. `note`/`tags` are not supported yet."
           }
         }
       },

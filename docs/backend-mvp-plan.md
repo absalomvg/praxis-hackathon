@@ -38,8 +38,8 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 - [x] **2.5** Vencimiento del intento derivado de `expires_at` (sin procesos en segundo plano).
 
 ### Fase 3 · Dashboard (`dashboard`, sin almacenamiento propio)
-- [ ] **3.1** Puertos de lectura sobre `payments` y `clients`.
-- [ ] **3.2** `GET /charges`, `GET /charges/{id}` (con historial).
+- [x] **3.1** Puertos de lectura sobre `payments` y `clients`.
+- [x] **3.2** `GET /charges`, `GET /charges/{id}` (con historial).
 - [ ] **3.3** `GET /customers`, `GET /customers/{id}` (saldo por cliente, standing).
 - [ ] **3.4** `GET /summary` (KPIs, ahorro en comisiones, deudores).
 - [ ] **3.5** `GET /activity`.

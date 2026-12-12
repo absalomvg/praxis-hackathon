@@ -169,3 +169,81 @@ func TestRemindRecordsAndWaits24Hours(t *testing.T) {
 		t.Fatalf("unknown charge: %d", missing.Code)
 	}
 }
+
+func TestDashboardChargesReadTheRealCharges(t *testing.T) {
+	h := newChargeHarness(t)
+	first := h.createQR(t)
+	h.clock.Advance(time.Minute)
+	second := h.createQR(t)
+	base := "/api/contractors/" + h.vendor + "/dashboard/charges"
+
+	listed := doJSON(h.handler, http.MethodGet, base+"?sort=created", nil, h.cookie)
+	var page struct {
+		Charges []struct {
+			ChargeID       string   `json:"chargeId"`
+			Status         string   `json:"status"`
+			Version        int      `json:"version"`
+			CustomerName   string   `json:"customerName"`
+			DueDate        *string  `json:"dueDate"`
+			EditableFields []string `json:"editableFields"`
+			Tags           []string `json:"tags"`
+		} `json:"charges"`
+		Totals struct {
+			Count       int   `json:"count"`
+			AmountCents int64 `json:"amountCents"`
+		} `json:"totals"`
+		NextCursor *string `json:"nextCursor"`
+	}
+	_ = json.Unmarshal(listed.Body.Bytes(), &page)
+	if listed.Code != http.StatusOK || len(page.Charges) != 2 || page.Charges[0].ChargeID != second.ID ||
+		page.Totals.Count != 2 || page.Totals.AmountCents != 90000 || page.NextCursor != nil {
+		t.Fatalf("charges: %d %s", listed.Code, listed.Body)
+	}
+	row := page.Charges[0]
+	if row.Status != "pending" || row.Version != 1 || row.CustomerName != "Luis" || row.DueDate != nil ||
+		strings.Join(row.EditableFields, ",") != "concept,dueDate,amountCents" || row.Tags == nil {
+		t.Fatalf("row: %+v", row)
+	}
+
+	paged := doJSON(h.handler, http.MethodGet, base+"?sort=created&limit=1", nil, h.cookie)
+	_ = json.Unmarshal(paged.Body.Bytes(), &page)
+	if len(page.Charges) != 1 || page.NextCursor == nil {
+		t.Fatalf("limit=1: %s", paged.Body)
+	}
+	next := doJSON(h.handler, http.MethodGet, base+"?sort=created&limit=1&cursor="+*page.NextCursor, nil, h.cookie)
+	_ = json.Unmarshal(next.Body.Bytes(), &page)
+	if len(page.Charges) != 1 || page.Charges[0].ChargeID != first.ID || page.NextCursor != nil {
+		t.Fatalf("page 2: %s", next.Body)
+	}
+
+	for _, query := range []string{"?status=lost", "?limit=500", "?cursor=nope", "?from=2026-13-01", "?from=2026-11-20&to=2026-11-01", "?search=a"} {
+		if bad := doJSON(h.handler, http.MethodGet, base+query, nil, h.cookie); bad.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", query, bad.Code, bad.Body)
+		}
+	}
+
+	detail := doJSON(h.handler, http.MethodGet, base+"/"+first.ID, nil, h.cookie)
+	var charge struct {
+		Charge struct {
+			ChargeID string `json:"chargeId"`
+		} `json:"charge"`
+		Timeline []struct {
+			Type          string  `json:"type"`
+			CustomerName  string  `json:"customerName"`
+			Concept       string  `json:"concept"`
+			PaymentMethod *string `json:"paymentMethod"`
+		} `json:"timeline"`
+	}
+	_ = json.Unmarshal(detail.Body.Bytes(), &charge)
+	if detail.Code != http.StatusOK || charge.Charge.ChargeID != first.ID || len(charge.Timeline) != 1 ||
+		charge.Timeline[0].Type != "charge_created" || charge.Timeline[0].Concept != "Instalación" || charge.Timeline[0].PaymentMethod != nil {
+		t.Fatalf("detail: %d %s", detail.Code, detail.Body)
+	}
+	if missing := doJSON(h.handler, http.MethodGet, base+"/nope", nil, h.cookie); missing.Code != http.StatusNotFound {
+		t.Fatalf("unknown charge: %d", missing.Code)
+	}
+	other := doJSON(h.handler, http.MethodPost, "/api/auth/signup", map[string]string{"email": "otro@praxis.mx", "phone": "5512345679", "pin": "123456"}, nil)
+	if foreign := doJSON(h.handler, http.MethodGet, base, nil, sessionCookieFrom(other)); foreign.Code != http.StatusNotFound {
+		t.Fatalf("another account: %d", foreign.Code)
+	}
+}

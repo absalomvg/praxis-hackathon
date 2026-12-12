@@ -10,7 +10,7 @@ type ChargeResponse struct {
 	CustomerName   string                `json:"customerName"`
 	Concept        string                `json:"concept"`
 	AmountCents    int64                 `json:"amountCents"`
-	DueDate        string                `json:"dueDate"`
+	DueDate        *string               `json:"dueDate"`
 	Status         domain.ChargeStatus   `json:"status"`
 	Overdue        bool                  `json:"overdue"`
 	CreatedAt      string                `json:"createdAt"`

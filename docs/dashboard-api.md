@@ -17,8 +17,8 @@ Base: `/api/contractors/{contractorId}/dashboard`. Todas las rutas implementadas
 | `GET /trend?from&to&granularity` | Gráfica de cobrado contra cobros emitidos | Contrato |
 | `GET /customers?standing&search&sort&limit&cursor` | Tabla "quién me debe", con pestañas por estado | Contrato |
 | `GET /customers/{customerId}?limit&cursor` | Detalle del cliente y su historial | Contrato |
-| `GET /charges?status&overdue&customerId&tag&search&from&to&sort&limit&cursor` | Tabla de cobros, con totales | Contrato |
-| `GET /charges/{chargeId}` | Detalle del cobro y su historial de eventos | Contrato |
+| `GET /charges?status&overdue&customerId&tag&search&from&to&sort&limit&cursor` | Tabla de cobros, con totales | Implementado |
+| `GET /charges/{chargeId}` | Detalle del cobro y su historial de eventos | Implementado |
 | `GET /activity?limit&cursor` | Actividad reciente | Contrato |
 | `GET /events` (SSE) | Sello PAGADO en vivo | Contrato |
 
@@ -31,7 +31,7 @@ Base: `/api/contractors/{contractorId}/dashboard`. Todas las rutas implementadas
 | `POST /charges/{chargeId}/manual-payment` | Marcar pagado en efectivo, por transferencia u otro | `pending` |
 | `POST /charges/{chargeId}/cancel` | Cancelar | `pending` |
 
-Cada cobro trae `editableFields`, así que la interfaz no tiene que repetir estas reglas. Las reglas también están en Go: `domain.EditableFields` / `domain.CanEdit`.
+Cada cobro trae `editableFields`, así que la interfaz no tiene que repetir estas reglas. La regla vive en el módulo de cobros (`payments/domain.EditableFields`); el dashboard solo la muestra. Notas y etiquetas aún no se admiten.
 
 **Concurrencia:** todo cambio envía la `version` del cobro. Si cambió mientras tanto (por ejemplo, el cliente pagó por CoDi mientras se editaba el monto), la respuesta es 409 `version_conflict`: hay que volver a pedir el cobro y reintentar.
 

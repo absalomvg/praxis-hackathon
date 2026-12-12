@@ -11,14 +11,19 @@ import (
 	"net/http"
 )
 
+// Sources are the ports the dashboard reads and acts through (it owns no data).
+type Sources = application.Sources
+
 // Register mounts the implemented dashboard routes protected by guard. Summary, trend,
 // customers, activity and events are contract-only until their sources exist.
-func Register(mux *http.ServeMux, profiles domain.ProfileSource, guard access.Guard) {
-	handler := presentation.New(application.New(profiles))
+func Register(mux *http.ServeMux, sources Sources, guard access.Guard) {
+	handler := presentation.New(application.New(sources))
 	mux.HandleFunc(
 		presentation.ProfileRoutePattern,
 		guard.Contractor(presentation.PathParamContractorID, handler.Profile),
 	)
+	mux.HandleFunc(presentation.ChargesRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charges))
+	mux.HandleFunc(presentation.ChargeRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charge))
 }
 
 // NewOnboardingSource adapts the public onboarding API to domain.ProfileSource.
