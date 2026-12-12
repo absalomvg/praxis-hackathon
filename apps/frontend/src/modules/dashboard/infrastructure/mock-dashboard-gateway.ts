@@ -860,7 +860,7 @@ export function createMockDashboard(): MockDashboard {
       const state = getState(contractorId);
       const charge = findCharge(state, chargeId);
       return {
-        charge,
+        charge: view(state, charge),
         method,
         attempt: { method, status: 'active' as const, createdAt: now() },
       };
