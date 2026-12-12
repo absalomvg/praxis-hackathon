@@ -48,9 +48,6 @@ const (
 	FieldClabe            Field = "clabe"
 )
 
-// ClabeVisibleDigits is how many trailing CLABE digits the dashboard shows.
-const ClabeVisibleDigits = 4
-
 // Contractor is the data the profile needs, independent of its origin.
 type Contractor struct {
 	ID               string
@@ -60,9 +57,13 @@ type Contractor struct {
 	BusinessActivity string
 	RFC              string
 	TaxRegime        *string
-	CLABE            string
-	CodiStatus       string
-	FirstCustomer    FirstCustomer
+	// ClabeLast4 is the masked deposit account from onboarding; empty when no CLABE is on file.
+	ClabeLast4 string
+	// CodiStatus is the Pey bank activation status owned by onboarding.
+	CodiStatus string
+	// BankReady is true when onboarding reports the Pey account can receive charges.
+	BankReady     bool
+	FirstCustomer FirstCustomer
 }
 
 // FirstCustomer is the customer captured during onboarding (`client`): the
@@ -99,6 +100,7 @@ type Business struct {
 	// ClabeLast4 masks the deposit account; nil when no CLABE is on file.
 	ClabeLast4 *string
 	CodiStatus string
+	BankReady  bool
 }
 
 type OnboardingSummary struct {
@@ -123,8 +125,9 @@ func NewProfile(contractor Contractor) Profile {
 			RFC:          contractor.RFC,
 			TaxRegime:    copyString(contractor.TaxRegime),
 			TaxpayerType: taxpayerTypeFromRFC(contractor.RFC),
-			ClabeLast4:   clabeLast4(contractor.CLABE),
+			ClabeLast4:   optionalString(contractor.ClabeLast4),
 			CodiStatus:   contractor.CodiStatus,
+			BankReady:    contractor.BankReady,
 		},
 		FirstCustomer: contractor.FirstCustomer,
 		Onboarding:    OnboardingSummary{Status: status, PendingFields: pending},
@@ -145,18 +148,17 @@ func pendingFields(contractor Contractor) []Field {
 	if contractor.TaxRegime == nil {
 		pending = append(pending, FieldTaxRegime)
 	}
-	if contractor.CLABE == "" {
+	if contractor.ClabeLast4 == "" {
 		pending = append(pending, FieldClabe)
 	}
 	return pending
 }
 
-func clabeLast4(clabe string) *string {
-	if len(clabe) < ClabeVisibleDigits {
+func optionalString(value string) *string {
+	if value == "" {
 		return nil
 	}
-	last := clabe[len(clabe)-ClabeVisibleDigits:]
-	return &last
+	return &value
 }
 
 func taxpayerTypeFromRFC(rfc string) TaxpayerType {

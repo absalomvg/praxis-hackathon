@@ -204,7 +204,10 @@ func TestCreateAndRetrieve(t *testing.T) {
 			}
 			var result map[string]any
 			_ = json.Unmarshal(response.Body.Bytes(), &result)
-			if result["id"] == "" || result["name"] != "Ana" || result["rfc"] != "AAA010101AAA" || result["clabe"] != "002010077777777771" {
+			if result["id"] == "" || result["name"] != "Ana" || result["rfc"] != "AAA010101AAA" || result["clabeLast4"] != "7771" {
+				t.Fatalf("unexpected record: %v", result)
+			}
+			if _, exposed := result["clabe"]; exposed {
 				t.Fatalf("unexpected record: %v", result)
 			}
 			if _, exists := result["taxRegime"]; exists != withTax {
@@ -289,8 +292,12 @@ func TestPeyAccountIsStoredAndHidden(t *testing.T) {
 	if response.Code != http.StatusCreated || pey.calls != 1 {
 		t.Fatalf("create: %d calls=%d %s", response.Code, pey.calls, response.Body)
 	}
-	if strings.Contains(response.Body.String(), "01BANK") || strings.Contains(response.Body.String(), "codiStatus") || strings.Contains(response.Body.String(), "PENDING") {
-		t.Fatalf("status leaked: %s", response.Body)
+	// The Pey bank id and the full CLABE stay private; the owner may see the activation status.
+	if strings.Contains(response.Body.String(), "01BANK") || strings.Contains(response.Body.String(), "002010077777777771") {
+		t.Fatalf("bank account leaked: %s", response.Body)
+	}
+	if !strings.Contains(response.Body.String(), `"codiStatus":"PENDING"`) || !strings.Contains(response.Body.String(), `"bankReady":false`) {
+		t.Fatalf("readiness missing: %s", response.Body)
 	}
 	var created struct {
 		ID string `json:"id"`

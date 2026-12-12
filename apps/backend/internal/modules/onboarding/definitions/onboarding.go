@@ -66,5 +66,8 @@ var PhonePattern = regexp.MustCompile(`^\+?[0-9 ()-]+$`)
 // check digit computed with the weights 3, 7, 1 (Banxico).
 const CLABELength = 18
 
+// CLABEVisibleDigits es cuántos dígitos finales de la CLABE se muestran fuera del módulo.
+const CLABEVisibleDigits = 4
+
 var CLABEPattern = regexp.MustCompile(`^[0-9]{18}$`)
 var CLABEWeights = [3]int{3, 7, 1}

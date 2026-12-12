@@ -27,7 +27,7 @@ func TestNewProfileOnboardingStatus(t *testing.T) {
 		BusinessActivity: "Electricidad",
 		RFC:              "AAAA010101AAA",
 		TaxRegime:        &regime,
-		CLABE:            "002010077777777771",
+		ClabeLast4:       "7771",
 	}).Onboarding
 	if complete.Status != OnboardingStatusComplete || len(complete.PendingFields) != 0 || complete.PendingFields == nil {
 		t.Fatalf("complete: %+v", complete)
@@ -49,8 +49,12 @@ func TestNewProfileCopiesTaxRegime(t *testing.T) {
 }
 
 func TestNewProfileMasksClabe(t *testing.T) {
-	if got := NewProfile(Contractor{CLABE: "002010077777777771"}).Business.ClabeLast4; got == nil || *got != "7771" {
+	profile := NewProfile(Contractor{ClabeLast4: "7771", CodiStatus: "PENDING"})
+	if got := profile.Business.ClabeLast4; got == nil || *got != "7771" {
 		t.Fatalf("got %v", got)
+	}
+	if profile.Business.CodiStatus != "PENDING" || profile.Business.BankReady {
+		t.Fatalf("readiness: %+v", profile.Business)
 	}
 	if got := NewProfile(Contractor{}).Business.ClabeLast4; got != nil {
 		t.Fatalf("legacy record without CLABE: got %q", *got)
