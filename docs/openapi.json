@@ -1691,7 +1691,7 @@
           "dashboard"
         ],
         "summary": "Customers table with account standing",
-        "description": "Answers “who owes me” per customer. Snapshot at request time; not filtered by period. Only active customers.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Answers “who owes me” per customer. Snapshot at request time; not filtered by period. Only active customers.",
         "parameters": [
           {
             "name": "contractorId",
@@ -1820,7 +1820,7 @@
           "dashboard"
         ],
         "summary": "Customer detail and charge history",
-        "description": "The customer screen: standing, lifetime totals and paginated charge history.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "The customer screen: standing, lifetime totals and paginated charge history.",
         "parameters": [
           {
             "name": "contractorId",

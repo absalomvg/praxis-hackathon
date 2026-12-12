@@ -247,3 +247,72 @@ func TestDashboardChargesReadTheRealCharges(t *testing.T) {
 		t.Fatalf("another account: %d", foreign.Code)
 	}
 }
+
+func TestDashboardCustomersShowWhoOwesWhat(t *testing.T) {
+	h := newChargeHarness(t)
+	paid := h.createQR(t)
+	h.createQR(t)
+	webhook := doJSON(h.handler, http.MethodPost, "/api/webhooks/pey", map[string]string{"type": "codi.qr.payment_received", "codiQrId": "01QR1"}, nil)
+	if webhook.Code != http.StatusOK || !strings.Contains(webhook.Body.String(), `"settled"`) {
+		t.Fatalf("webhook: %d %s", webhook.Code, webhook.Body)
+	}
+	base := "/api/contractors/" + h.vendor + "/dashboard/customers"
+	listed := doJSON(h.handler, http.MethodGet, base, nil, h.cookie)
+	var page struct {
+		Customers []struct {
+			CustomerID string `json:"customerId"`
+			Name       string `json:"name"`
+			Standing   string `json:"standing"`
+			Balance    struct {
+				OutstandingCents int64 `json:"outstandingCents"`
+				OverdueCents     int64 `json:"overdueCents"`
+			} `json:"balance"`
+			LastPayment *struct {
+				AmountCents int64  `json:"amountCents"`
+				Method      string `json:"method"`
+			} `json:"lastPayment"`
+		} `json:"customers"`
+		Counts struct {
+			All     int `json:"all"`
+			Pending int `json:"pending"`
+		} `json:"counts"`
+	}
+	_ = json.Unmarshal(listed.Body.Bytes(), &page)
+	if listed.Code != http.StatusOK || len(page.Customers) != 1 || page.Counts.All != 1 || page.Counts.Pending != 1 {
+		t.Fatalf("customers: %d %s", listed.Code, listed.Body)
+	}
+	luis := page.Customers[0]
+	if luis.Name != "Luis" || luis.Standing != "pending" || luis.Balance.OutstandingCents != 45000 || luis.Balance.OverdueCents != 0 ||
+		luis.LastPayment == nil || luis.LastPayment.AmountCents != 45000 || luis.LastPayment.Method != "codi" {
+		t.Fatalf("luis: %+v", luis)
+	}
+
+	detail := doJSON(h.handler, http.MethodGet, base+"/"+luis.CustomerID+"?limit=1", nil, h.cookie)
+	var customer struct {
+		Phone  string `json:"phone"`
+		Totals struct {
+			PaidCents int64 `json:"paidCents"`
+			PaidCount int   `json:"paidCount"`
+		} `json:"totals"`
+		Charges []struct {
+			ChargeID string `json:"chargeId"`
+		} `json:"charges"`
+		NextCursor *string `json:"nextCursor"`
+	}
+	_ = json.Unmarshal(detail.Body.Bytes(), &customer)
+	if detail.Code != http.StatusOK || customer.Phone == "" || customer.Totals.PaidCents != 45000 || customer.Totals.PaidCount != 1 ||
+		len(customer.Charges) != 1 || customer.NextCursor == nil {
+		t.Fatalf("detail: %d %s", detail.Code, detail.Body)
+	}
+	older := doJSON(h.handler, http.MethodGet, base+"/"+luis.CustomerID+"?limit=1&cursor="+*customer.NextCursor, nil, h.cookie)
+	_ = json.Unmarshal(older.Body.Bytes(), &customer)
+	if len(customer.Charges) != 1 || customer.Charges[0].ChargeID != paid.ID || customer.NextCursor != nil {
+		t.Fatalf("history page 2 must be the oldest charge: %s", older.Body)
+	}
+	if missing := doJSON(h.handler, http.MethodGet, base+"/nope", nil, h.cookie); missing.Code != http.StatusNotFound {
+		t.Fatalf("unknown customer: %d", missing.Code)
+	}
+	if bad := doJSON(h.handler, http.MethodGet, base+"?standing=late", nil, h.cookie); bad.Code != http.StatusBadRequest {
+		t.Fatalf("bad standing: %d", bad.Code)
+	}
+}

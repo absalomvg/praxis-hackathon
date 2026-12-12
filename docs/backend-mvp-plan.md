@@ -40,7 +40,7 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 ### Fase 3 · Dashboard (`dashboard`, sin almacenamiento propio)
 - [x] **3.1** Puertos de lectura sobre `payments` y `clients`.
 - [x] **3.2** `GET /charges`, `GET /charges/{id}` (con historial).
-- [ ] **3.3** `GET /customers`, `GET /customers/{id}` (saldo por cliente, standing).
+- [x] **3.3** `GET /customers`, `GET /customers/{id}` (saldo por cliente, standing).
 - [ ] **3.4** `GET /summary` (KPIs, ahorro en comisiones, deudores).
 - [ ] **3.5** `GET /activity`.
 - [ ] **3.6** `PATCH /charges/{id}`, `POST .../manual-payment`, `POST .../cancel` delegando en `payments`.
