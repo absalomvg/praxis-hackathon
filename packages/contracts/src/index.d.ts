@@ -72,12 +72,18 @@ export interface VendorClientDto {
   updatedAt: string;
 }
 
-export type PaymentStatusDto =
-  | "PENDING_PAYMENT"
-  | "SETTLED"
-  | "UNDERPAID"
-  | "EXPIRED"
-  | "CANCELLED";
+export type PaymentStatusDto = "PENDING_PAYMENT" | "SETTLED" | "CANCELLED";
+
+/** Current Pey request for a charge. `expired` is derived from `expiresAt`, not stored on the charge. */
+export type PaymentAttemptStatusDto = "active" | "expired" | "superseded" | "paid";
+
+export interface PaymentAttemptDto {
+  method: PaymentMethodDto;
+  status: PaymentAttemptStatusDto;
+  /** End of validity in Pey. Omitted for payment links. */
+  expiresAt?: string;
+  createdAt: string;
+}
 
 export interface CreatePaymentIntentRequest {
   onboardingId: string;
@@ -96,6 +102,8 @@ export interface CreatePaymentIntentRequest {
 export interface PaymentIntentDto {
   id: string;
   onboardingId: string;
+  /** Stored client this charge belongs to. Omitted when the charge has no stored client. */
+  clientId?: string;
   clientName: string;
   clientPhone?: string;
   clientEmail?: string;
@@ -103,15 +111,24 @@ export interface PaymentIntentDto {
   amountCents: number;
   dueDate?: string;
   method: PaymentMethodDto;
+  /** Label of the stored charge status (`pending` / `paid` / `cancelled`). */
   status: PaymentStatusDto;
+  /** Grows with every change. Send it back when editing the charge. */
+  version: number;
+  /** How the charge was paid. Present only once it is paid. */
+  paymentMethod?: PaymentMethod;
+  /** Current Pey request. An expired QR leaves the charge pending. */
+  attempt?: PaymentAttemptDto;
   paymentLinkUrl?: string;
   codiQrId?: string;
   codiQrString?: string;
   codiQrImage?: string;
   reminderCount: number;
-  lastReminderSentAt?: string;
+  lastReminderAt?: string;
   createdAt: string;
+  updatedAt?: string;
   settledAt?: string;
+  cancelledAt?: string;
 }
 
 export interface ClientBalanceDto {

@@ -14,8 +14,8 @@ import (
 // Sources are the ports the dashboard reads and acts through (it owns no data).
 type Sources = application.Sources
 
-// Register mounts the implemented dashboard routes protected by guard. Summary, trend,
-// customers, activity and events are contract-only until their sources exist.
+// Register mounts the implemented dashboard routes protected by guard.
+// Summary, trend and the events stream remain contract-only.
 func Register(mux *http.ServeMux, sources Sources, guard access.Guard) {
 	handler := presentation.New(application.New(sources))
 	mux.HandleFunc(
