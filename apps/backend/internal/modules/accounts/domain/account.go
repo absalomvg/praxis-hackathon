@@ -84,6 +84,16 @@ type Repository interface {
 	SaveCode(Code) error
 	LatestCode(accountID, purpose string) (Code, bool, error)
 	UpdateCode(Code) error
+
+	// Delete removes the account, its sessions, and its verification codes.
+	// A missing account is not an error. An empty id does nothing.
+	Delete(accountID string) error
+}
+
+// DataErasure removes the contractor data owned by other modules.
+// The app composition layer implements it. An empty id removes nothing.
+type DataErasure interface {
+	Erase(contractorID string) error
 }
 
 // PINHasher hashes and verifies 6-digit PINs.

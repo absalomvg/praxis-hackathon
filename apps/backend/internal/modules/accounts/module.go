@@ -19,6 +19,9 @@ type Deps struct {
 	Mailer     domain.Mailer
 	Policy     domain.Policy
 	Clock      domain.Clock
+	// Erasure deletes contractor data owned by other modules. Required once
+	// the account is linked to a contractor.
+	Erasure domain.DataErasure
 }
 
 // Module exposes the public API of the accounts module for app composition.
@@ -50,15 +53,17 @@ func Register(mux *http.ServeMux, deps Deps) Module {
 	recovery := application.NewPINRecovery(deps.Repository, hasher, sessions, verification, deps.Policy, clock)
 	owners := application.NewOwners(deps.Repository)
 	demo := application.NewDemo(deps.Repository, hasher, sessions, deps.Policy, clock)
+	deletion := application.NewAccountDeletion(deps.Repository, deps.Erasure)
 	guard := presentation.NewGuard(sessions, deps.Policy)
 
-	handler := presentation.New(signUp, logIn, sessions, verification, recovery, demo, guard, deps.Policy, clock)
+	handler := presentation.New(signUp, logIn, sessions, verification, recovery, demo, deletion, guard, deps.Policy, clock)
 
 	mux.HandleFunc("GET /api/auth/config", handler.Config)
 	mux.HandleFunc("POST /api/auth/signup", handler.SignUp)
 	mux.HandleFunc("POST /api/auth/login", handler.LogIn)
 	mux.HandleFunc("POST /api/auth/demo", handler.LogInDemo)
 	mux.HandleFunc("POST /api/auth/logout", handler.LogOut)
+	mux.HandleFunc("DELETE /api/auth/account", handler.SessionOnly(handler.DeleteAccount))
 	mux.HandleFunc("GET /api/auth/session", handler.Session)
 	mux.HandleFunc("POST /api/auth/email-verification", handler.SessionOnly(handler.SendEmailVerification))
 	mux.HandleFunc("POST /api/auth/email-verification/confirm", handler.SessionOnly(handler.ConfirmEmailVerification))

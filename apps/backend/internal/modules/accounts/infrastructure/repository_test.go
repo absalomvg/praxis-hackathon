@@ -67,6 +67,61 @@ func runRepositoryContractTests(t *testing.T, newRepo func(t *testing.T) domain.
 		}
 	})
 
+	t.Run("delete frees the login and leaves other accounts", func(t *testing.T) {
+		repo := newRepo(t)
+		gone, err := repo.Create(domain.Account{Email: "gone@x.mx", Phone: "+525511111111", PINHash: "h"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		kept, err := repo.Create(domain.Account{Email: "kept@x.mx", Phone: "+525522222222", PINHash: "h"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)
+		if err := repo.SaveSession(domain.Session{TokenHash: "gone-session", AccountID: gone.ID, ExpiresAt: now.Add(time.Hour)}, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SaveSession(domain.Session{TokenHash: "kept-session", AccountID: kept.ID, ExpiresAt: now.Add(time.Hour)}, now); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.SaveCode(domain.Code{
+			AccountID: gone.ID, Purpose: "email_verification", CodeHash: "hash", Salt: "salt",
+			ExpiresAt: now.Add(15 * time.Minute), CreatedAt: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Delete(""); err != nil {
+			t.Fatal(err)
+		}
+		if _, found, _ := repo.Find(gone.ID); !found {
+			t.Fatal("empty id must not delete the account")
+		}
+		if err := repo.Delete(gone.ID); err != nil {
+			t.Fatal(err)
+		}
+		if _, found, err := repo.Find(gone.ID); err != nil || found {
+			t.Fatalf("deleted account still present: found=%v err=%v", found, err)
+		}
+		if _, found, _ := repo.FindSession("gone-session", now); found {
+			t.Fatal("session survived account deletion")
+		}
+		if _, found, err := repo.LatestCode(gone.ID, "email_verification"); err != nil || found {
+			t.Fatalf("code survived account deletion: found=%v err=%v", found, err)
+		}
+		if _, found, err := repo.Find(kept.ID); err != nil || !found {
+			t.Fatalf("other account: found=%v err=%v", found, err)
+		}
+		if _, found, _ := repo.FindSession("kept-session", now); !found {
+			t.Fatal("other account session was deleted")
+		}
+		if _, err := repo.Create(domain.Account{Email: "gone@x.mx", Phone: "+525511111111", PINHash: "h"}); err != nil {
+			t.Fatalf("email and phone should be reusable after deletion: %v", err)
+		}
+		if err := repo.Delete(gone.ID); err != nil {
+			t.Fatal(err)
+		}
+	})
+
 	t.Run("codes invalidate previous active code", func(t *testing.T) {
 		repo := newRepo(t)
 		acc, _ := repo.Create(domain.Account{Email: "c@x.mx", Phone: "+525544444444", PINHash: "h"})

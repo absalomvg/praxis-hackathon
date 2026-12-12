@@ -86,6 +86,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 		deps.Collector = paymentsinfra.UnavailableCollector{}
 	}
 
+	eraser := &accountErasure{}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(writer http.ResponseWriter, _ *http.Request) {
 		writer.Header().Set("Content-Type", "application/json")
@@ -102,6 +103,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 		Mailer:     deps.Mailer,
 		Policy:     deps.Policy,
 		Clock:      deps.Clock,
+		Erasure:    eraser,
 	})
 	// clients needs the plan that onboarding owns, and onboarding needs the clients directory:
 	// the cycle is closed here, once onboarding is registered.
@@ -111,6 +113,9 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, deps.ProContractorIDs, acc.Guard)
 	plans.source = onb.Plans
 	charges := payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled}, deps.Clock, acc.Guard)
+	eraser.payments = charges.RemoveForVendor
+	eraser.clients = directory
+	eraser.onboarding = onb.Remove
 	dashboard.Register(mux, dashboardSources(onb.Reader, onb.Plans, charges, directory, deps.Clock), acc.Guard)
 
 	if err := seedDemo(context.Background(), acc.Demo, onb.Seed); err != nil {

@@ -323,6 +323,28 @@ func (repository *SQLiteRepository) EventsByPayment(paymentID string) ([]domain.
 	return scanEvents(rows)
 }
 
+// DeleteByVendor borra cobros, intentos y bitácora del vendedor. pey_webhooks se conserva.
+func (repository *SQLiteRepository) DeleteByVendor(vendorID string) error {
+	if vendorID == "" {
+		return nil
+	}
+	transaction, err := repository.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = transaction.Rollback() }()
+	if _, err := transaction.Exec(`DELETE FROM payment_attempts WHERE payment_id IN (SELECT id FROM payments WHERE vendor_id = ?)`, vendorID); err != nil {
+		return err
+	}
+	if _, err := transaction.Exec(`DELETE FROM payment_events WHERE vendor_id = ?`, vendorID); err != nil {
+		return err
+	}
+	if _, err := transaction.Exec(`DELETE FROM payments WHERE vendor_id = ?`, vendorID); err != nil {
+		return err
+	}
+	return transaction.Commit()
+}
+
 func scanEvents(rows *sql.Rows) ([]domain.Event, error) {
 	defer rows.Close()
 	events := make([]domain.Event, 0)

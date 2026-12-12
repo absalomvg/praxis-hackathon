@@ -209,6 +209,46 @@
         }
       }
     },
+    "/api/auth/account": {
+      "delete": {
+        "operationId": "deleteAccount",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Delete the authenticated account and the business data Praxis stores for it",
+        "description": "Erases the session, the account, and — when the account owns a contractor — that contractor's charges (Pey attempts and the event log), clients including archived ones, and onboarding record (business profile and the bank account stored here). Email verification is not required. The seeded demo account is rejected with 403 and code demo_protected. Pey exposes no API to delete the remote bank account, so this call does not contact Pey. pey_webhooks rows are idempotency keys and are kept.",
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Account deleted and the session cookie cleared"
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The demo account cannot be deleted (code demo_protected)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/session": {
       "get": {
         "operationId": "getSession",

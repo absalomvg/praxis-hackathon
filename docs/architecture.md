@@ -50,6 +50,8 @@ Hay dos adaptadores: memoria (por defecto, usado en las pruebas de rutas) y SQLi
 
 `internal/modules/accounts` administra cuentas (correo + teléfono + PIN de 6 dígitos con PBKDF2-SHA256), sesiones (`praxis_session` en cookie `HttpOnly` guardada como hash SHA-256), verificación de correo, bloqueo por intentos fallidos, recuperación de PIN y siembra idempotente de la cuenta demo según `AUTH_MODE` (`strict` | `demo`).
 
+`DELETE /api/auth/account` borra la cuenta autenticada. Si ya tiene contratista, `internal/app` llama antes a los puertos públicos, en este orden: cobros (intentos y bitácora), clientes (también archivados) y alta (negocio y cuenta bancaria local). La cuenta demo responde 403 `demo_protected`. No hace falta correo verificado: una cuenta recién creada también puede borrarse. Pey no tiene API para borrar la cuenta bancaria remota, así que esa llamada no sale. Las filas de `pey_webhooks` son idempotencia global y se conservan.
+
 Para que `onboarding` y `dashboard` exijan sesión y propiedad 1:1 sin acoplarse a `accounts`:
 - `internal/platform/access` define el tipo técnico `Principal` y la interfaz `Guard` (`Session` y `Contractor`).
 - `onboarding` define el puerto `domain.Owners` (`Claimable`, `Claim`), implementado por `accounts/application/Owners`.

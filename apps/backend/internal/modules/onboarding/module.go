@@ -35,6 +35,8 @@ type Module struct {
 	Reader Reader
 	Plans  Plans
 	Seed   func(Input) (string, error)
+	// Remove borra el negocio, su perfil y su cuenta bancaria local.
+	Remove func(id string) error
 }
 
 // Register publica las rutas protegidas y devuelve la lectura y siembra del módulo.
@@ -49,6 +51,7 @@ func Register(
 ) Module {
 	read := application.NewReadUser(repository, clients)
 	seed := application.NewSeedUser(repository, banks, clients)
+	remove := application.NewRemoveUser(repository)
 	handler := presentation.New(
 		application.NewRegisterUser(repository, banks, owners, clients),
 		application.NewUpdateUser(repository, banks, clients),
@@ -63,5 +66,6 @@ func Register(
 		Reader: read,
 		Plans:  application.NewPlans(repository, proContractorIDs),
 		Seed:   seed.Ensure,
+		Remove: remove.Remove,
 	}
 }
