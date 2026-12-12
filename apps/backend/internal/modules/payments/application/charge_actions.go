@@ -21,60 +21,54 @@ func NewChargeActions(repository domain.Repository, now func() time.Time) *Charg
 }
 
 // Cancel cancela un cobro pendiente del vendedor.
-func (act *ChargeActions) Cancel(vendorID, paymentID string, request domain.VersionRequest) (domain.View, error) {
+func (act *ChargeActions) Cancel(vendorID, paymentID string, request domain.VersionRequest) (domain.Payment, error) {
 	payment, err := act.owned(vendorID, paymentID)
 	if err != nil {
-		return domain.View{}, err
+		return domain.Payment{}, err
 	}
-	now := act.now()
-	change, err := domain.Cancel(payment, request.Version, now)
+	change, err := domain.Cancel(payment, request.Version, act.now())
 	if err != nil {
-		return domain.View{}, err
+		return domain.Payment{}, err
 	}
-	return act.save(change, now)
+	return act.repository.Apply(change)
 }
 
 // PayManually registra un pago en efectivo, transferencia u otro.
-func (act *ChargeActions) PayManually(vendorID, paymentID string, request domain.ManualPayment) (domain.View, map[string]string, error) {
+func (act *ChargeActions) PayManually(vendorID, paymentID string, request domain.ManualPayment) (domain.Payment, map[string]string, error) {
 	payment, err := act.owned(vendorID, paymentID)
 	if err != nil {
-		return domain.View{}, nil, err
+		return domain.Payment{}, nil, err
 	}
-	now := act.now()
-	change, fieldErrors, err := domain.PayManually(payment, request, now)
+	change, fieldErrors, err := domain.PayManually(payment, request, act.now())
 	if err != nil || len(fieldErrors) > 0 {
-		return domain.View{}, fieldErrors, err
+		return domain.Payment{}, fieldErrors, err
 	}
-	view, err := act.save(change, now)
-	return view, nil, err
+	saved, err := act.repository.Apply(change)
+	return saved, nil, err
 }
 
 // Edit cambia concepto, vencimiento o monto de un cobro pendiente.
-func (act *ChargeActions) Edit(vendorID, paymentID string, edit domain.Edit) (domain.View, map[string]string, error) {
+func (act *ChargeActions) Edit(vendorID, paymentID string, edit domain.Edit) (domain.Payment, map[string]string, error) {
 	payment, err := act.owned(vendorID, paymentID)
 	if err != nil {
-		return domain.View{}, nil, err
+		return domain.Payment{}, nil, err
 	}
-	now := act.now()
-	change, fieldErrors, err := domain.ApplyEdit(payment, edit, now)
+	change, fieldErrors, err := domain.ApplyEdit(payment, edit, act.now())
 	if err != nil || len(fieldErrors) > 0 {
-		return domain.View{}, fieldErrors, err
+		return domain.Payment{}, fieldErrors, err
 	}
-	view, err := act.save(change, now)
-	return view, nil, err
+	saved, err := act.repository.Apply(change)
+	return saved, nil, err
+}
+
+// Present proyecta el cobro al JSON de /api/payments con el reloj de las acciones.
+func (act *ChargeActions) Present(payment domain.Payment) domain.View {
+	return domain.Present(payment, act.now())
 }
 
 // owned carga el cobro solo si es de ese vendedor; si no, responde como no encontrado.
 func (act *ChargeActions) owned(vendorID, paymentID string) (domain.Payment, error) {
 	return loadOwned(act.repository, vendorID, paymentID)
-}
-
-func (act *ChargeActions) save(change domain.Change, now time.Time) (domain.View, error) {
-	saved, err := act.repository.Apply(change)
-	if err != nil {
-		return domain.View{}, err
-	}
-	return domain.Present(saved, now), nil
 }
 
 func loadOwned(repository domain.Repository, vendorID, paymentID string) (domain.Payment, error) {

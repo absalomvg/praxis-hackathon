@@ -14,12 +14,12 @@ func TestCancelThenLatePeyPaymentStillSettles(t *testing.T) {
 	if _, err := repository.Create(pendingQR("pay-1", "vendor-1", "client-1", "pey-1", fixedNow())); err != nil {
 		t.Fatal(err)
 	}
-	actions := NewChargeActions(repository, fixedNow)
+	actions := NewChargeActions(repository, func() time.Time { return fixedNow().Add(time.Minute) })
 	if _, err := actions.Cancel("vendor-2", "pay-1", domain.VersionRequest{Version: 1}); !errors.Is(err, domain.ErrPaymentNotFound) {
 		t.Fatalf("another vendor: %v", err)
 	}
 	cancelled, err := actions.Cancel("vendor-1", "pay-1", domain.VersionRequest{Version: 1})
-	if err != nil || cancelled.Status != definitions.LabelCancelled || cancelled.CancelledAt == "" || cancelled.Version != 2 {
+	if err != nil || cancelled.Status != definitions.ChargeCancelled || cancelled.CancelledAt == "" || cancelled.Version != 2 {
 		t.Fatalf("cancel: %v %+v", err, cancelled)
 	}
 	if _, err := actions.Cancel("vendor-1", "pay-1", domain.VersionRequest{Version: 1}); !errors.Is(err, domain.ErrVersionConflict) {
@@ -50,7 +50,7 @@ func TestManualPaymentAndEditThroughTheUseCases(t *testing.T) {
 		t.Fatalf("edit: %v %v %+v", err, fieldErrors, edited)
 	}
 	paid, fieldErrors, err := actions.PayManually("vendor-1", "pay-1", domain.ManualPayment{Version: 2, Method: definitions.PaidCash})
-	if err != nil || len(fieldErrors) > 0 || paid.Status != definitions.LabelPaid || paid.PaymentMethod != definitions.PaidCash || paid.Attempt.Status != definitions.AttemptSuperseded {
+	if err != nil || len(fieldErrors) > 0 || paid.Status != definitions.ChargePaid || paid.PaidMethod != definitions.PaidCash || paid.Attempt.Status != definitions.AttemptSuperseded {
 		t.Fatalf("manual: %v %v %+v", err, fieldErrors, paid)
 	}
 	if _, _, err := actions.PayManually("vendor-1", "pay-1", domain.ManualPayment{Version: 3, Method: definitions.PaidCash}); !errors.Is(err, domain.ErrNotPayable) {

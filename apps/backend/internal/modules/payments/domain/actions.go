@@ -221,6 +221,15 @@ func CanRequestAttempt(payment Payment, now time.Time) error {
 	return nil
 }
 
+// EditableFields son los campos que el negocio puede editar en el cobro ahora mismo (nombres JSON).
+// Solo un cobro pendiente se edita; notas y etiquetas no están en el MVP.
+func EditableFields(payment Payment) []string {
+	if payment.Status != definitions.ChargePending {
+		return []string{}
+	}
+	return []string{definitions.FieldConcept, definitions.FieldDueDate, definitions.FieldAmount}
+}
+
 // CodeOf es el ApiError.code de un error de acción; vacío si no tiene.
 func CodeOf(err error) string {
 	var tooSoon ReminderTooSoon

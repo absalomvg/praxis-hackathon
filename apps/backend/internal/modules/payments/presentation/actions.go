@@ -20,11 +20,11 @@ func Remind(actions *application.ChargeActions) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		view, reminder, fieldErrors, err := actions.Remind(vendorID, request.PathValue("paymentId"))
+		payment, reminder, fieldErrors, err := actions.Remind(vendorID, request.PathValue("paymentId"))
 		if WriteActionError(writer, fieldErrors, err) {
 			return
 		}
-		writeJSON(writer, http.StatusOK, map[string]any{"payment": view, "reminder": reminder})
+		writeJSON(writer, http.StatusOK, map[string]any{"payment": actions.Present(payment), "reminder": reminder})
 	}
 }
 
