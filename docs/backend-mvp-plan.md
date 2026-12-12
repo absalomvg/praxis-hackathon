@@ -24,7 +24,7 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 
 ### Fase 0 · Plataforma
 - [x] **0.1** Webhooks de Pey: exigir firma cuando Pey está activo; rechazar `webhook-timestamp` fuera de ±5 min.
-- [ ] **0.2** Migraciones versionadas en `internal/platform/database` (tabla `schema_migrations` por módulo) para agregar columnas sin `ALTER` ad hoc.
+- [x] **0.2** Migraciones versionadas en `internal/platform/database` (tabla `schema_migrations` por módulo) para agregar columnas sin `ALTER` ad hoc.
 
 ### Fase 1 · Clientes (`clients`)
 - [ ] **1.1** `archived` + `POST .../clients/{id}/archive` y `/unarchive`; las listas excluyen archivados por defecto.

@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"contractors-platform/backend/internal/modules/payments/domain"
+	"contractors-platform/backend/internal/platform/database"
 	"database/sql"
 	"errors"
 	"time"
@@ -42,49 +43,29 @@ type SQLiteRepository struct {
 
 // NewSQLiteRepository crea la tabla de cobros.
 func NewSQLiteRepository(db *sql.DB) (*SQLiteRepository, error) {
-	if err := execEach(db, paymentSchema()); err != nil {
-		return nil, err
-	}
-	if err := ensureClientID(db); err != nil {
+	if err := database.Migrate(db, migrationModule, paymentMigrations()); err != nil {
 		return nil, err
 	}
 	return &SQLiteRepository{db: db}, nil
 }
 
-func ensureClientID(db *sql.DB) error {
-	rows, err := db.Query(`PRAGMA table_info(payments)`)
-	if err != nil {
-		return err
+const migrationModule = "payments"
+
+// paymentMigrations es el historial del esquema de cobros. La versión 1 recoge el esquema
+// previo a las migraciones y es idempotente, así que las bases ya existentes convergen.
+func paymentMigrations() []database.Migration {
+	return []database.Migration{
+		{
+			Version:    1,
+			Name:       "baseline",
+			Statements: paymentSchema(),
+			Apply: func(executor database.Executor) error {
+				return database.AddColumnIfMissing(executor, "payments", "client_id", "TEXT NOT NULL DEFAULT ''")
+			},
+		},
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cid, notNull, primary int
-		var name, kind string
-		var defaultValue any
-		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &primary); err != nil {
-			return err
-		}
-		if name == "client_id" {
-			return rows.Err()
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	_, err = db.Exec(`ALTER TABLE payments ADD COLUMN client_id TEXT NOT NULL DEFAULT ''`)
-	return err
 }
 
-func execEach(db *sql.DB, statements []string) error {
-	for _, statement := range statements {
-		if _, err := db.Exec(statement); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// Allocate reserva el id del cobro antes de llamar a Pey.
 func (repository *SQLiteRepository) Allocate() (string, error) {
 	return newID()
 }

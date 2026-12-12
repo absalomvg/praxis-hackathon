@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"contractors-platform/backend/internal/modules/clients/domain"
+	"contractors-platform/backend/internal/platform/database"
 	"database/sql"
 	"errors"
 	"time"
@@ -36,80 +37,49 @@ type SQLiteRepository struct {
 
 // NewSQLiteRepository crea la tabla y completa las columnas que falten en un archivo anterior.
 func NewSQLiteRepository(db *sql.DB) (*SQLiteRepository, error) {
-	if err := execEach(db, clientSchema()); err != nil {
-		return nil, err
-	}
-	if err := ensureColumns(db); err != nil {
-		return nil, err
-	}
-	if err := backfillKeys(db); err != nil {
-		return nil, err
-	}
-	if _, err := db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS clients_vendor_phone_key ON clients(vendor_id, phone_key) WHERE phone_key <> ''`); err != nil {
+	if err := database.Migrate(db, migrationModule, clientMigrations()); err != nil {
 		return nil, err
 	}
 	return &SQLiteRepository{db: db}, nil
 }
 
-func execEach(db *sql.DB, statements []string) error {
-	for _, statement := range statements {
-		if _, err := db.Exec(statement); err != nil {
-			return err
-		}
+const migrationModule = "clients"
+
+// clientMigrations es el historial del esquema de clientes. La versión 1 recoge el esquema
+// previo a las migraciones y es idempotente, así que las bases ya existentes convergen.
+func clientMigrations() []database.Migration {
+	return []database.Migration{
+		{
+			Version:    1,
+			Name:       "baseline",
+			Statements: clientSchema(),
+			Apply: func(executor database.Executor) error {
+				for _, column := range [][2]string{
+					{"entity_type", "TEXT NOT NULL DEFAULT 'individual'"},
+					{"legal_name", "TEXT NOT NULL DEFAULT ''"},
+					{"trade_name", "TEXT NOT NULL DEFAULT ''"},
+					{"rfc", "TEXT NOT NULL DEFAULT ''"},
+					{"activity", "TEXT NOT NULL DEFAULT ''"},
+					{"tax_regime", "TEXT NOT NULL DEFAULT ''"},
+					{"fiscal_address", "TEXT NOT NULL DEFAULT ''"},
+					{"phone_key", "TEXT NOT NULL DEFAULT ''"},
+					{"updated_at", "TEXT NOT NULL DEFAULT ''"},
+				} {
+					if err := database.AddColumnIfMissing(executor, "clients", column[0], column[1]); err != nil {
+						return err
+					}
+				}
+				if err := backfillKeys(executor); err != nil {
+					return err
+				}
+				_, err := executor.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS clients_vendor_phone_key ON clients(vendor_id, phone_key) WHERE phone_key <> ''`)
+				return err
+			},
+		},
 	}
-	return nil
 }
 
-func ensureColumns(db *sql.DB) error {
-	present, err := columnSet(db)
-	if err != nil {
-		return err
-	}
-	missing := []string{
-		`ALTER TABLE clients ADD COLUMN entity_type TEXT NOT NULL DEFAULT 'individual'`,
-		`ALTER TABLE clients ADD COLUMN legal_name TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN trade_name TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN rfc TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN activity TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN tax_regime TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN fiscal_address TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN phone_key TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE clients ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''`,
-	}
-	names := []string{"entity_type", "legal_name", "trade_name", "rfc", "activity", "tax_regime", "fiscal_address", "phone_key", "updated_at"}
-	for index, name := range names {
-		if present[name] {
-			continue
-		}
-		if _, err := db.Exec(missing[index]); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func columnSet(db *sql.DB) (map[string]bool, error) {
-	rows, err := db.Query(`PRAGMA table_info(clients)`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	columns := map[string]bool{}
-	for rows.Next() {
-		var cid int
-		var name, kind string
-		var notNull int
-		var defaultValue any
-		var primary int
-		if err := rows.Scan(&cid, &name, &kind, &notNull, &defaultValue, &primary); err != nil {
-			return nil, err
-		}
-		columns[name] = true
-	}
-	return columns, rows.Err()
-}
-
-func backfillKeys(db *sql.DB) error {
+func backfillKeys(db database.Executor) error {
 	rows, err := db.Query(`SELECT id, phone, created_at, phone_key, updated_at FROM clients`)
 	if err != nil {
 		return err
