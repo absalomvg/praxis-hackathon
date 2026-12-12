@@ -733,7 +733,140 @@
         }
       }
     },
+    "/api/onboarding/{id}/bank-account/retry": {
+      "post": {
+        "operationId": "retryOnboardingBankAccount",
+        "summary": "Register the stored CLABE in Pey again",
+        "description": "Recovers from a failed Pey registration without changing the CLABE. Calls Pey only while the record has no Pey bank account yet; if Pey already created one (PENDING, PROCESSING, ACTIVE or ERROR) it returns the record unchanged. Pey failures are soft: the response is still 200 and `bankReady`/`codiStatus` tell whether it worked. Only the owner may call it; other sessions get 404.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current onboarding record after the attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Onboarding"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the record belongs to another account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The record has no CLABE yet (error on `clabe`); set it with PATCH /api/onboarding/{id}",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The record could not be read or updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "onboarding"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      }
+    },
     "/api/payments": {
+      "get": {
+        "operationId": "listPayments",
+        "summary": "List the signed-in contractor's payments, newest first",
+        "responses": {
+          "200": {
+            "description": "Payments of the session's contractor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "payments"
+                  ],
+                  "properties": {
+                    "payments": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PaymentIntent"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated, or the session has no contractor yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Payments could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
+        ]
+      },
       "post": {
         "operationId": "createPayment",
         "summary": "Create a payment link, CoDi QR, or direct CoDi charge for a vendor's client",
@@ -800,7 +933,7 @@
             }
           },
           "422": {
-            "description": "Field validation failed, the client is unknown, or the bank account cannot receive CoDi yet",
+            "description": "Field validation failed, the client is unknown, the bank account cannot receive CoDi yet, or payment links are unavailable because the server has no HTTPS return URLs (error on `method`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -810,7 +943,7 @@
             }
           },
           "500": {
-            "description": "The charge could not be stored, or the server has no HTTPS return URLs for a payment link",
+            "description": "The charge could not be stored",
             "content": {
               "application/json": {
                 "schema": {
@@ -832,6 +965,73 @@
         },
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/api/payments/{paymentId}": {
+      "get": {
+        "operationId": "getPayment",
+        "summary": "Retrieve one of the signed-in contractor's payments",
+        "description": "Reads the stored payment without calling Pey. Payments of another contractor answer 404 so ids cannot be probed.",
+        "parameters": [
+          {
+            "name": "paymentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentIntent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or the payment belongs to another contractor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The payment could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "cookieAuth": []
+          }
         ]
       }
     },
@@ -2552,6 +2752,10 @@
           "onboardingId": {
             "type": "string"
           },
+          "clientId": {
+            "type": "string",
+            "description": "Stored client the charge belongs to. Omitted when the charge has no stored client."
+          },
           "clientName": {
             "type": "string"
           },
@@ -2606,6 +2810,10 @@
           },
           "createdAt": {
             "type": "string"
+          },
+          "settledAt": {
+            "type": "string",
+            "description": "Set when a Pey webhook settles the charge."
           }
         }
       },
@@ -2619,7 +2827,9 @@
           "businessName",
           "businessActivity",
           "rfc",
-          "clabe"
+          "clabeLast4",
+          "codiStatus",
+          "bankReady"
         ],
         "properties": {
           "name": {
@@ -2659,13 +2869,28 @@
           "id": {
             "type": "string"
           },
-          "clabe": {
+          "clabeLast4": {
             "type": "string",
-            "pattern": "^([0-9]{18})?$",
-            "description": "Normalized 18-digit CLABE. Empty string only for records created before the field existed.",
+            "pattern": "^([0-9]{4})?$",
+            "description": "Last 4 digits of the deposit CLABE. The full CLABE is write-only and never returned. Empty string only for records created before the field existed.",
             "examples": [
-              "002010077777777771"
+              "7771"
             ]
+          },
+          "codiStatus": {
+            "type": "string",
+            "enum": [
+              "not_registered",
+              "PENDING",
+              "PROCESSING",
+              "ACTIVE",
+              "ERROR"
+            ],
+            "description": "Pey / Banxico activation of the deposit account. `not_registered` until Pey accepts the CLABE (Pey down or not configured); use POST /api/onboarding/{id}/bank-account/retry to register it again."
+          },
+          "bankReady": {
+            "type": "boolean",
+            "description": "True when Pey assigned a bank account and its status is ACTIVE, so CoDi charges can be created. The Pey bank account id itself is never returned."
           }
         }
       },
@@ -2820,7 +3045,8 @@
           "activity",
           "rfc",
           "taxpayerType",
-          "clabeLast4"
+          "clabeLast4",
+          "bankReady"
         ],
         "properties": {
           "name": {
@@ -2856,6 +3082,21 @@
             ],
             "pattern": "^[0-9]{4}$",
             "description": "Last 4 digits of the deposit CLABE. Null for records created before CLABE was required (then `clabe` is in onboarding.pendingFields)."
+          },
+          "codiStatus": {
+            "type": "string",
+            "enum": [
+              "not_registered",
+              "PENDING",
+              "PROCESSING",
+              "ACTIVE",
+              "ERROR"
+            ],
+            "description": "Pey / Banxico activation of the deposit account, owned by onboarding."
+          },
+          "bankReady": {
+            "type": "boolean",
+            "description": "True when the deposit account can receive CoDi charges (same rule as onboarding `bankReady`)."
           }
         }
       },
