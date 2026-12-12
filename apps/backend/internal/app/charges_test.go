@@ -1,0 +1,171 @@
+package app
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"contractors-platform/backend/internal/modules/accounts"
+	accdomain "contractors-platform/backend/internal/modules/accounts/domain"
+	accinfra "contractors-platform/backend/internal/modules/accounts/infrastructure"
+	"contractors-platform/backend/internal/modules/onboarding/infrastructure"
+)
+
+// chargeHarness levanta la API con un Pey falso (cuenta ACTIVE, QR numerados) y reloj de prueba.
+type chargeHarness struct {
+	handler http.Handler
+	clock   *testClock
+	cookie  *http.Cookie
+	vendor  string
+	qrs     *atomic.Int32
+}
+
+func newChargeHarness(t *testing.T) *chargeHarness {
+	t.Helper()
+	qrs := &atomic.Int32{}
+	pey := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		switch {
+		case request.Method == http.MethodPost && request.URL.Path == "/bank-account":
+			_, _ = writer.Write([]byte(`{"id":"01BANK","codiStatus":"ACTIVE"}`))
+		case request.Method == http.MethodPost && request.URL.Path == "/codi/qr":
+			n := qrs.Add(1)
+			_, _ = writer.Write([]byte(`{"id":"01QR` + string(rune('0'+n)) + `","qrString":"QR` + string(rune('0'+n)) + `"}`))
+		default:
+			writer.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(pey.Close)
+	client := infrastructure.NewPeyClient(pey.URL, "secret")
+	clock := newTestClock()
+	handler, err := NewWith(Dependencies{
+		Onboardings: infrastructure.NewMemoryRepository(),
+		Accounts:    accinfra.NewMemoryRepository(),
+		Banks:       client,
+		Collector:   client,
+		Hasher:      accounts.NewPBKDF2Hasher(1_000),
+		Mailer:      accounts.NewLogMailer(),
+		Policy:      accdomain.DemoPolicy(),
+		Clock:       clock.Now,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signup := doJSON(handler, http.MethodPost, "/api/auth/signup", map[string]string{"email": "cobros@praxis.mx", "phone": "5512345678", "pin": "123456"}, nil)
+	if signup.Code != http.StatusCreated {
+		t.Fatalf("signup: %d %s", signup.Code, signup.Body)
+	}
+	cookie := sessionCookieFrom(signup)
+	onboarding := doJSON(handler, http.MethodPost, "/api/onboarding", map[string]any{
+		"name": "Ana", "profession": "Electricista", "clabe": "002010077777777771",
+		"client": map[string]string{"name": "Luis", "phone": "5551234567", "email": "luis@example.com"},
+	}, cookie)
+	var created struct {
+		ID        string `json:"id"`
+		BankReady bool   `json:"bankReady"`
+	}
+	_ = json.Unmarshal(onboarding.Body.Bytes(), &created)
+	if onboarding.Code != http.StatusCreated || !created.BankReady {
+		t.Fatalf("onboarding: %d %s", onboarding.Code, onboarding.Body)
+	}
+	return &chargeHarness{handler: handler, clock: clock, cookie: cookie, vendor: created.ID, qrs: qrs}
+}
+
+type chargeView struct {
+	ID            string `json:"id"`
+	Status        string `json:"status"`
+	Version       int    `json:"version"`
+	ReminderCount int    `json:"reminderCount"`
+	CodiQRString  string `json:"codiQrString"`
+	Attempt       struct {
+		Status    string `json:"status"`
+		ExpiresAt string `json:"expiresAt"`
+	} `json:"attempt"`
+}
+
+func (h *chargeHarness) createQR(t *testing.T) chargeView {
+	t.Helper()
+	response := doJSON(h.handler, http.MethodPost, "/api/payments", map[string]any{
+		"onboardingId": h.vendor, "clientName": "Luis", "concept": "Instalación", "amountCents": 45000, "method": "CODI_QR",
+	}, h.cookie)
+	if response.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", response.Code, response.Body)
+	}
+	var view chargeView
+	_ = json.Unmarshal(response.Body.Bytes(), &view)
+	return view
+}
+
+func TestChargeKeepsItsDebtAcrossAttempts(t *testing.T) {
+	h := newChargeHarness(t)
+	charge := h.createQR(t)
+	if charge.Status != "PENDING_PAYMENT" || charge.Version != 1 || charge.CodiQRString != "QR1" || charge.Attempt.Status != "active" || charge.Attempt.ExpiresAt == "" {
+		t.Fatalf("created: %+v", charge)
+	}
+	attempts := "/api/payments/" + charge.ID + "/attempts"
+
+	busy := doJSON(h.handler, http.MethodPost, attempts, map[string]string{"method": "CODI_QR"}, h.cookie)
+	if busy.Code != http.StatusConflict || !strings.Contains(busy.Body.String(), `"payment_in_progress"`) || h.qrs.Load() != 1 {
+		t.Fatalf("a live QR must block a new one: %d %s calls=%d", busy.Code, busy.Body, h.qrs.Load())
+	}
+
+	h.clock.Advance(7 * time.Minute)
+	read := doJSON(h.handler, http.MethodGet, "/api/payments/"+charge.ID, nil, h.cookie)
+	var expired chargeView
+	_ = json.Unmarshal(read.Body.Bytes(), &expired)
+	if expired.Status != "PENDING_PAYMENT" || expired.Attempt.Status != "expired" || expired.CodiQRString != "" {
+		t.Fatalf("an expired QR keeps the debt pending: %+v", expired)
+	}
+
+	renewed := doJSON(h.handler, http.MethodPost, attempts, map[string]string{"method": "CODI_QR"}, h.cookie)
+	var next chargeView
+	_ = json.Unmarshal(renewed.Body.Bytes(), &next)
+	if renewed.Code != http.StatusCreated || next.ID != charge.ID || next.CodiQRString != "QR2" || next.Version != 2 || next.Attempt.Status != "active" {
+		t.Fatalf("new attempt: %d %s", renewed.Code, renewed.Body)
+	}
+
+	other := doJSON(h.handler, http.MethodPost, "/api/auth/signup", map[string]string{"email": "otro@praxis.mx", "phone": "5512345679", "pin": "123456"}, nil)
+	if foreign := doJSON(h.handler, http.MethodPost, attempts, map[string]string{"method": "CODI_QR"}, sessionCookieFrom(other)); foreign.Code != http.StatusNotFound {
+		t.Fatalf("another account: %d %s", foreign.Code, foreign.Body)
+	}
+	if bad := doJSON(h.handler, http.MethodPost, attempts, map[string]string{"method": "CASH"}, h.cookie); bad.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("unknown method: %d %s", bad.Code, bad.Body)
+	}
+}
+
+func TestRemindRecordsAndWaits24Hours(t *testing.T) {
+	h := newChargeHarness(t)
+	charge := h.createQR(t)
+	remind := "/api/payments/" + charge.ID + "/remind"
+
+	first := doJSON(h.handler, http.MethodPost, remind, nil, h.cookie)
+	var body struct {
+		Payment  chargeView `json:"payment"`
+		Reminder struct {
+			Message     string `json:"message"`
+			WhatsAppURL string `json:"whatsappUrl"`
+		} `json:"reminder"`
+	}
+	_ = json.Unmarshal(first.Body.Bytes(), &body)
+	if first.Code != http.StatusOK || body.Payment.ReminderCount != 1 || !strings.Contains(body.Reminder.Message, "$450.00") ||
+		!strings.HasPrefix(body.Reminder.WhatsAppURL, "https://wa.me/525551234567?text=") {
+		t.Fatalf("remind: %d %s", first.Code, first.Body)
+	}
+
+	h.clock.Advance(time.Hour)
+	again := doJSON(h.handler, http.MethodPost, remind, nil, h.cookie)
+	if again.Code != http.StatusTooManyRequests || again.Header().Get("Retry-After") != "82800" || !strings.Contains(again.Body.String(), `"reminder_too_soon"`) {
+		t.Fatalf("cooldown: %d %s retry=%s", again.Code, again.Body, again.Header().Get("Retry-After"))
+	}
+	h.clock.Advance(23 * time.Hour)
+	if later := doJSON(h.handler, http.MethodPost, remind, nil, h.cookie); later.Code != http.StatusOK {
+		t.Fatalf("after 24 h: %d %s", later.Code, later.Body)
+	}
+	if missing := doJSON(h.handler, http.MethodPost, "/api/payments/nope/remind", nil, h.cookie); missing.Code != http.StatusNotFound {
+		t.Fatalf("unknown charge: %d", missing.Code)
+	}
+}

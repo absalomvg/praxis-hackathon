@@ -88,3 +88,30 @@ func splitFields(raw string) []string {
 	}
 	return strings.Split(raw, ",")
 }
+
+// prepareChange valida un cambio con las reglas del dominio y completa el intento nuevo, si lo hay.
+func prepareChange(change domain.Change) (domain.Change, error) {
+	if change.Payment.ID == "" || change.ExpectedVersion < 1 || change.Payment.Version <= change.ExpectedVersion ||
+		len(domain.Allow(change.Payment)) > 0 || change.Event.PaymentID != change.Payment.ID {
+		return domain.Change{}, errRejected
+	}
+	if change.NewAttempt {
+		if change.Payment.Attempt.ID == "" {
+			id, err := newID()
+			if err != nil {
+				return domain.Change{}, err
+			}
+			change.Payment.Attempt.ID = id
+		}
+		change.Payment.Attempt.PaymentID = change.Payment.ID
+		if !domain.AllowAttempt(change.Payment.Attempt) {
+			return domain.Change{}, errRejected
+		}
+	}
+	event, err := prepareEvent(change.Event)
+	if err != nil {
+		return domain.Change{}, err
+	}
+	change.Event = event
+	return change, nil
+}

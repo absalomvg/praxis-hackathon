@@ -217,6 +217,78 @@ func (repository *SQLiteRepository) RecordWebhook(webhookID string) (bool, error
 	return affected == 0, nil
 }
 
+// Apply guarda el cambio y su evento solo si el cobro sigue en la versión esperada.
+func (repository *SQLiteRepository) Apply(change domain.Change) (domain.Payment, error) {
+	change, err := prepareChange(change)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	next := change.Payment
+	var due any
+	if next.DueDate != "" {
+		due = next.DueDate
+	}
+	var paidAt any
+	if next.PaidAt != "" {
+		paidAt = next.PaidAt
+	}
+	transaction, err := repository.db.Begin()
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	defer func() { _ = transaction.Rollback() }()
+	result, err := transaction.Exec(`UPDATE payments SET concept = ?, amount_cents = ?, due_date = ?, status = ?, version = ?,
+		paid_method = ?, paid_at = ?, cancelled_at = ?, reminder_count = ?, last_reminder_at = ?, updated_at = ?
+		WHERE id = ? AND version = ?`,
+		next.Concept, next.AmountCents, due, next.Status, next.Version, next.PaidMethod, paidAt, next.CancelledAt,
+		next.ReminderCount, next.LastReminderAt, next.UpdatedAt, next.ID, change.ExpectedVersion)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	if rows, err := result.RowsAffected(); err != nil {
+		return domain.Payment{}, err
+	} else if rows == 0 {
+		return domain.Payment{}, repository.missingOrConflict(transaction, next.ID)
+	}
+	if change.NewAttempt {
+		if _, err := transaction.Exec(`UPDATE payment_attempts SET status = ? WHERE payment_id = ? AND status = ?`,
+			definitions.AttemptSuperseded, next.ID, definitions.AttemptActive); err != nil {
+			return domain.Payment{}, err
+		}
+		if err := insertAttempt(transaction, next.Attempt); err != nil {
+			return domain.Payment{}, err
+		}
+	} else if next.Attempt.ID != "" {
+		if _, err := transaction.Exec(`UPDATE payment_attempts SET status = ? WHERE id = ? AND payment_id = ?`,
+			next.Attempt.Status, next.Attempt.ID, next.ID); err != nil {
+			return domain.Payment{}, err
+		}
+	}
+	if err := insertEvent(transaction, change.Event); err != nil {
+		return domain.Payment{}, err
+	}
+	if err := transaction.Commit(); err != nil {
+		return domain.Payment{}, err
+	}
+	saved, found, err := repository.Find(next.ID)
+	if err == nil && !found {
+		err = domain.ErrPaymentNotFound
+	}
+	return saved, err
+}
+
+func (repository *SQLiteRepository) missingOrConflict(executor database.Executor, id string) error {
+	var exists int
+	err := executor.QueryRow(`SELECT 1 FROM payments WHERE id = ?`, id).Scan(&exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrPaymentNotFound
+	}
+	if err != nil {
+		return err
+	}
+	return domain.ErrVersionConflict
+}
+
 func insertEvent(executor database.Executor, event domain.Event) error {
 	event, err := prepareEvent(event)
 	if err != nil {

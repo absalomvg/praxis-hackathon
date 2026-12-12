@@ -11,6 +11,8 @@ const (
 	FieldAmount      = "amountCents"
 	FieldDueDate     = "dueDate"
 	FieldMethod      = "method"
+	FieldVersion     = "version"
+	FieldPaidAt      = "paidAt"
 )
 
 const (
@@ -29,6 +31,18 @@ const (
 	MessagePaymentMissing     = "No se encontró el cobro."
 	MessageClientArchived     = "Este cliente está archivado. Restáuralo para cobrarle."
 	MessageSession            = "Inicia sesión para consultar tus cobros."
+	MessageVersionConflict    = "El cobro cambió mientras lo editabas. Vuelve a cargarlo e inténtalo de nuevo."
+	MessageNotEditable        = "Este cobro ya no se puede editar."
+	MessageNotCancellable     = "Solo se pueden cancelar cobros pendientes."
+	MessageNotPayable         = "Solo se pueden marcar como pagados cobros pendientes."
+	MessageNotRemindable      = "Solo se puede recordar un cobro pendiente."
+	MessagePaymentInProgress  = "Hay un pago CoDi en curso para este cobro. Espera a que venza o se pague."
+	MessageManualMethod       = "Elige efectivo, transferencia u otro."
+	MessagePaidAt             = "Usa una fecha y hora válidas que no sean futuras."
+	MessageVersion            = "Envía la versión actual del cobro."
+	MessageNothingToEdit      = "Envía al menos un campo para editar."
+	MessageReminderTooSoon    = "Ya registraste un recordatorio de este cobro en las últimas 24 horas."
+	MessageReminderNoPhone    = "El cliente no tiene teléfono para enviarle el recordatorio."
 	MessageWebhookRead        = "No fue posible leer la notificación."
 	MessageWebhookSignature   = "Firma de webhook inválida."
 	MessageWebhookStale       = "La notificación está fuera de la ventana de tiempo permitida."
@@ -121,6 +135,27 @@ const (
 	EventPaymentReceived = "payment_received"
 	EventReminderSent    = "reminder_sent"
 	EventChargeCancelled = "charge_cancelled"
+)
+
+// Códigos de error que la interfaz usa para decidir qué hacer (ApiError.code).
+const (
+	CodeVersionConflict   = "version_conflict"
+	CodeFieldNotEditable  = "field_not_editable"
+	CodeChargeNotPayable  = "charge_not_payable"
+	CodeNotCancellable    = "charge_not_cancellable"
+	CodeNotRemindable     = "charge_not_remindable"
+	CodePaymentInProgress = "payment_in_progress"
+	CodeReminderTooSoon   = "reminder_too_soon"
+)
+
+// Recordatorios: el backend los registra y arma el mensaje; el negocio los envía desde su WhatsApp.
+const (
+	ReminderCooldownSeconds = 24 * 60 * 60
+	WhatsAppURL             = "https://wa.me/"
+	MexicoCountryCode       = "52"
+	// ReminderTemplate: cliente, concepto, monto con formato y, si hay enlace vigente, la línea del enlace.
+	ReminderTemplate = "Hola %s, te recuerdo el pago de %s por %s.%s ¡Gracias!"
+	ReminderLinkLine = " Puedes pagar aquí: %s."
 )
 
 // FirstVersion es la versión de un cobro recién creado; cada cambio la incrementa.

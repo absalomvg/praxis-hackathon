@@ -93,6 +93,9 @@ type Repository interface {
 	SettleByReference(peyID, paymentID, paidAt string) (Payment, bool, error)
 	// RecordWebhook registra webhook-id; true si ya se había procesado.
 	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
+	// Apply guarda un cambio y su evento solo si el cobro sigue en Change.ExpectedVersion
+	// (ErrVersionConflict si no). Con NewAttempt reemplaza los intentos activos.
+	Apply(Change) (Payment, error)
 	// EventsByVendor devuelve la bitácora del vendedor, más recientes primero, después de cursor.
 	EventsByVendor(vendorID string, after EventCursor, limit int) ([]Event, error)
 	// EventsByPayment devuelve la bitácora de un cobro, más recientes primero.

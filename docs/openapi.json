@@ -1035,6 +1035,65 @@
         ]
       }
     },
+    "/api/payments/{paymentId}/remind": {
+      "post": {
+        "operationId": "remindPayment",
+        "summary": "Record a reminder and get the WhatsApp message to send",
+        "description": "The backend does not send anything: it records the reminder (reminderCount, lastReminderAt, `reminder_sent` event) and returns the message plus a wa.me link for the business to open. One reminder per charge every 24 h. The message includes the payment link while it is active.",
+        "parameters": [
+          { "name": "paymentId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reminder recorded",
+            "content": { "application/json": { "schema": {
+              "type": "object", "additionalProperties": false, "required": ["payment", "reminder"],
+              "properties": {
+                "payment": { "$ref": "#/components/schemas/PaymentIntent" },
+                "reminder": {
+                  "type": "object", "additionalProperties": false, "required": ["message", "whatsappUrl"],
+                  "properties": { "message": { "type": "string" }, "whatsappUrl": { "type": "string", "format": "uri" } }
+                }
+              }
+            } } }
+          },
+          "401": { "description": "Not authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "404": { "description": "Not found, or the charge belongs to another contractor", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "409": { "description": "`charge_not_remindable`: the charge is not pending", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "422": { "description": "The client has no phone (error on `clientPhone`)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "429": { "description": "`reminder_too_soon`: less than 24 h since the last reminder. `Retry-After` says how many seconds to wait.", "headers": { "Retry-After": { "schema": { "type": "integer" } } }, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        },
+        "tags": ["payments"],
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
+    "/api/payments/{paymentId}/attempts": {
+      "post": {
+        "operationId": "createPaymentAttempt",
+        "summary": "Ask Pey for a new QR, link or direct charge for the same charge",
+        "description": "The charge (amount, client, debt) stays the same; only its Pey request is replaced. Not allowed while the current CoDi QR or direct charge is still valid (`payment_in_progress`), so a client can't pay twice. The previous attempt becomes `superseded`; if it is paid late anyway, the charge is marked paid.",
+        "parameters": [
+          { "name": "paymentId", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["method"],
+            "properties": { "method": { "type": "string", "enum": ["PAYMENT_LINK", "CODI_QR", "CODI_PUSH"] } }
+          } } }
+        },
+        "responses": {
+          "201": { "description": "New attempt created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PaymentIntent" } } } },
+          "401": { "description": "Not authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "404": { "description": "Not found, or the charge belongs to another contractor", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "409": { "description": "`charge_not_payable` (not pending) or `payment_in_progress` (current CoDi still valid)", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "422": { "description": "Unknown method, bank account not ready, no 10-digit phone for CODI_PUSH, or payment links unavailable", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "502": { "description": "Pey did not return a usable charge. Nothing changes.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        },
+        "tags": ["payments"],
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
     "/api/contractors/{contractorId}/clients": {
       "get": {
         "operationId": "listVendorClients",
@@ -3022,6 +3081,8 @@
               "charge_not_payable",
               "charge_not_cancellable",
               "payment_in_progress",
+              "charge_not_remindable",
+              "reminder_too_soon",
               "unauthenticated",
               "email_unverified",
               "account_locked",

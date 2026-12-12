@@ -118,6 +118,47 @@ func (repository *MemoryRepository) RecordWebhook(webhookID string) (bool, error
 	return false, nil
 }
 
+// Apply guarda el cambio y su evento solo si el cobro sigue en la versión esperada.
+func (repository *MemoryRepository) Apply(change domain.Change) (domain.Payment, error) {
+	change, err := prepareChange(change)
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	current, found := repository.charges[change.Payment.ID]
+	if !found {
+		return domain.Payment{}, domain.ErrPaymentNotFound
+	}
+	if current.Version != change.ExpectedVersion {
+		return domain.Payment{}, domain.ErrVersionConflict
+	}
+	next := change.Payment
+	attempts := repository.attempts[next.ID]
+	if change.NewAttempt {
+		for index := range attempts {
+			if attempts[index].Status == definitions.AttemptActive {
+				attempts[index].Status = definitions.AttemptSuperseded
+			}
+		}
+		attempts = append(attempts, next.Attempt)
+	} else {
+		for index := range attempts {
+			if attempts[index].ID == next.Attempt.ID {
+				attempts[index].Status = next.Attempt.Status
+			}
+		}
+	}
+	repository.attempts[next.ID] = attempts
+	charge := next
+	charge.Attempt = domain.Attempt{}
+	charge.CreatedAt = current.CreatedAt
+	repository.charges[next.ID] = charge
+	repository.events = append(repository.events, change.Event)
+	saved, _ := repository.load(next.ID)
+	return saved, nil
+}
+
 // EventsByVendor devuelve la bitácora del vendedor, más recientes primero, después de cursor.
 func (repository *MemoryRepository) EventsByVendor(vendorID string, after domain.EventCursor, limit int) ([]domain.Event, error) {
 	repository.mutex.Lock()
