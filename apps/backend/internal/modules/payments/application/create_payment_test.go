@@ -115,7 +115,7 @@ func TestCreateStoresTheRequestedAmountAndClient(t *testing.T) {
 	if saved.AmountCents != 15000 || saved.ClientName != "Luis" || saved.ClientEmail != "luis@example.com" || saved.ClientPhone != "+52 555 123 4567" || saved.ClientID != "client-1" || saved.BankAccountID != "bank-vendor-1" {
 		t.Fatalf("stored: %+v", saved)
 	}
-	if saved.VendorID != "vendor-1" || view.AmountCents != 15000 || view.CodiQRString != "QRDATA" {
+	if saved.VendorID != "vendor-1" || view.AmountCents != 15000 || view.CodiQRString != "QRDATA" || view.ClientID != "client-1" {
 		t.Fatalf("view: %+v", view)
 	}
 	var body map[string]any

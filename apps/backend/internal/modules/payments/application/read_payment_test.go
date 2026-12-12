@@ -18,7 +18,7 @@ func TestReadPaymentIsScopedToItsVendor(t *testing.T) {
 	read := NewReadPayment(ledger)
 
 	view, found, err := read.Find("vendor-1", "pay-1")
-	if err != nil || !found || view.ID != "pay-1" {
+	if err != nil || !found || view.ID != "pay-1" || view.ClientID != "client-1" {
 		t.Fatalf("own: found=%v err=%v %+v", found, err, view)
 	}
 	for _, c := range []struct{ vendor, payment string }{{"vendor-2", "pay-1"}, {"vendor-1", "missing"}, {"", "pay-1"}, {"vendor-1", ""}} {

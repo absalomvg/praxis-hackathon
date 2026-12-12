@@ -250,6 +250,7 @@ func Attach(payment Payment, result Result) Payment {
 type View struct {
 	ID             string `json:"id"`
 	VendorID       string `json:"onboardingId"`
+	ClientID       string `json:"clientId,omitempty"`
 	ClientName     string `json:"clientName"`
 	ClientPhone    string `json:"clientPhone,omitempty"`
 	ClientEmail    string `json:"clientEmail,omitempty"`
@@ -272,6 +273,7 @@ func Present(payment Payment) View {
 	view := View{
 		ID:             payment.ID,
 		VendorID:       payment.VendorID,
+		ClientID:       payment.ClientID,
 		ClientName:     payment.ClientName,
 		ClientPhone:    payment.ClientPhone,
 		ClientEmail:    payment.ClientEmail,
