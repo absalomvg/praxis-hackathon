@@ -15,13 +15,14 @@ import (
 type Sources = application.Sources
 
 // Register mounts the implemented dashboard routes protected by guard.
-// Summary, trend and the events stream remain contract-only.
+// Trend and the events stream remain contract-only.
 func Register(mux *http.ServeMux, sources Sources, guard access.Guard) {
 	handler := presentation.New(application.New(sources))
 	mux.HandleFunc(
 		presentation.ProfileRoutePattern,
 		guard.Contractor(presentation.PathParamContractorID, handler.Profile),
 	)
+	mux.HandleFunc(presentation.SummaryRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Summary))
 	mux.HandleFunc(presentation.ChargesRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charges))
 	mux.HandleFunc(presentation.ChargeRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charge))
 	mux.HandleFunc(presentation.CustomersRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Customers))

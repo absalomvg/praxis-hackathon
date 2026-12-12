@@ -62,7 +62,7 @@ const (
 	// Timezone used to resolve day boundaries and default periods.
 	Timezone = domain.Timezone
 	// MaxPeriodDays is the largest accepted from..to range.
-	MaxPeriodDays = 366
+	MaxPeriodDays = domain.MaxPeriodDays
 	// Currency of every *Cents amount.
 	Currency = "MXN"
 	// SearchMinLength is the shortest accepted customer search.

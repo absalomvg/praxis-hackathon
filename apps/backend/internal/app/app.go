@@ -111,7 +111,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, deps.ProContractorIDs, acc.Guard)
 	plans.source = onb.Plans
 	charges := payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled}, deps.Clock, acc.Guard)
-	dashboard.Register(mux, dashboardSources(onb.Reader, charges, directory, deps.Clock), acc.Guard)
+	dashboard.Register(mux, dashboardSources(onb.Reader, onb.Plans, charges, directory, deps.Clock), acc.Guard)
 
 	if err := seedDemo(context.Background(), acc.Demo, onb.Seed); err != nil {
 		return nil, err

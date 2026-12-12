@@ -9,6 +9,7 @@ import (
 // Sources are the ports the dashboard reads and acts through. It owns no data.
 type Sources struct {
 	Profiles  domain.ProfileSource
+	Plans     domain.PlanSource
 	Charges   domain.ChargesSource
 	Customers domain.CustomersSource
 	Commands  domain.ChargeCommands

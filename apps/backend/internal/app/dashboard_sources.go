@@ -13,14 +13,25 @@ import (
 
 // dashboardSources adapts the public APIs of onboarding, payments and clients to the
 // dashboard's ports. Values are copied as they are: each module stays the owner of its data.
-func dashboardSources(profiles onboarding.Reader, ledger payments.Module, directory clients.Directory, now func() time.Time) dashboard.Sources {
+func dashboardSources(profiles onboarding.Reader, plans onboarding.Plans, ledger payments.Module, directory clients.Directory, now func() time.Time) dashboard.Sources {
 	return dashboard.Sources{
 		Profiles:  dashboard.NewOnboardingSource(profiles),
+		Plans:     dashboardPlans{plans: plans},
 		Charges:   dashboardCharges{ledger: ledger.Ledger},
 		Customers: dashboardCustomers{directory: directory},
 		Commands:  dashboardCommands{commands: ledger.Commands},
 		Now:       now,
 	}
+}
+
+type dashboardPlans struct{ plans onboarding.Plans }
+
+func (adapter dashboardPlans) Plan(contractorID string) (dashdomain.PlanInfo, bool, error) {
+	plan, found := adapter.plans.Plan(contractorID)
+	if !found {
+		return dashdomain.PlanInfo{}, false, nil
+	}
+	return dashdomain.PlanInfo{Name: dashdomain.Plan(plan.Name), Limit: plan.ActiveClientLimit}, true, nil
 }
 
 type dashboardCharges struct{ ledger payments.Ledger }

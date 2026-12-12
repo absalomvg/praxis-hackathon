@@ -13,7 +13,7 @@ Base: `/api/contractors/{contractorId}/dashboard`. Todas las rutas implementadas
 | Endpoint | Pantalla | Estado |
 |---|---|---|
 | `GET /profile` | Encabezado: datos del negocio y onboarding pendiente | Implementado |
-| `GET /summary?from&to` | Tarjetas de KPIs | Contrato |
+| `GET /summary?from&to` | Tarjetas de KPIs | Implementado |
 | `GET /trend?from&to&granularity` | Gráfica de cobrado contra cobros emitidos | Contrato |
 | `GET /customers?standing&search&sort&limit&cursor` | Tabla "quién me debe", con pestañas por estado | Implementado |
 | `GET /customers/{customerId}?limit&cursor` | Detalle del cliente y su historial | Implementado |
