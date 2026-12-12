@@ -316,3 +316,50 @@ func TestDashboardCustomersShowWhoOwesWhat(t *testing.T) {
 		t.Fatalf("bad standing: %d", bad.Code)
 	}
 }
+
+func TestDashboardActivityFeedIsTheEventLog(t *testing.T) {
+	h := newChargeHarness(t)
+	charge := h.createQR(t)
+	h.clock.Advance(time.Minute)
+	if response := doJSON(h.handler, http.MethodPost, "/api/payments/"+charge.ID+"/remind", nil, h.cookie); response.Code != http.StatusOK {
+		t.Fatalf("remind: %d %s", response.Code, response.Body)
+	}
+	h.clock.Advance(time.Minute)
+	if response := doJSON(h.handler, http.MethodPost, "/api/webhooks/pey", map[string]string{"type": "codi.qr.payment_received", "codiQrId": "01QR1"}, nil); response.Code != http.StatusOK {
+		t.Fatalf("webhook: %d %s", response.Code, response.Body)
+	}
+	h.clock.Advance(time.Minute)
+	h.createQR(t)
+
+	base := "/api/contractors/" + h.vendor + "/dashboard/activity"
+	type feed struct {
+		Items []struct {
+			Type          string  `json:"type"`
+			ChargeID      string  `json:"chargeId"`
+			CustomerName  string  `json:"customerName"`
+			Concept       string  `json:"concept"`
+			AmountCents   int64   `json:"amountCents"`
+			PaymentMethod *string `json:"paymentMethod"`
+		} `json:"items"`
+		NextCursor *string `json:"nextCursor"`
+	}
+	var first feed
+	response := doJSON(h.handler, http.MethodGet, base+"?limit=2", nil, h.cookie)
+	_ = json.Unmarshal(response.Body.Bytes(), &first)
+	if response.Code != http.StatusOK || len(first.Items) != 2 || first.NextCursor == nil ||
+		first.Items[0].Type != "charge_created" || first.Items[1].Type != "payment_received" ||
+		first.Items[1].PaymentMethod == nil || *first.Items[1].PaymentMethod != "codi" || first.Items[1].ChargeID != charge.ID ||
+		first.Items[1].CustomerName != "Luis" || first.Items[1].AmountCents != 45000 {
+		t.Fatalf("page 1: %d %s", response.Code, response.Body)
+	}
+	var second feed
+	response = doJSON(h.handler, http.MethodGet, base+"?limit=2&cursor="+*first.NextCursor, nil, h.cookie)
+	_ = json.Unmarshal(response.Body.Bytes(), &second)
+	if len(second.Items) != 2 || second.Items[0].Type != "reminder_sent" || second.Items[1].Type != "charge_created" ||
+		second.Items[1].PaymentMethod != nil || second.NextCursor != nil {
+		t.Fatalf("page 2: %s", response.Body)
+	}
+	if bad := doJSON(h.handler, http.MethodGet, base+"?cursor=bad", nil, h.cookie); bad.Code != http.StatusBadRequest {
+		t.Fatalf("bad cursor: %d", bad.Code)
+	}
+}

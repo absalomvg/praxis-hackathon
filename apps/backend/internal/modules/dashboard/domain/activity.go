@@ -1,5 +1,10 @@
 package domain
 
+import (
+	"encoding/base64"
+	"strings"
+)
+
 // ActivityItem is one line of the activity feed or of a charge's timeline.
 type ActivityItem struct {
 	ID            string
@@ -39,4 +44,25 @@ func ChargesByID(charges []Charge) map[string]Charge {
 		indexed[charge.ID] = charge
 	}
 	return indexed
+}
+
+// EncodeActivityCursor makes the opaque nextCursor of the activity feed (keyset: newest first).
+func EncodeActivityCursor(cursor ActivityCursor) string {
+	return base64.RawURLEncoding.EncodeToString([]byte("k:" + cursor.OccurredAt + "|" + cursor.ID))
+}
+
+// DecodeActivityCursor reads a cursor made by EncodeActivityCursor; "" is the first page.
+func DecodeActivityCursor(raw string) (ActivityCursor, error) {
+	if raw == "" {
+		return ActivityCursor{}, nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil || !strings.HasPrefix(string(decoded), "k:") {
+		return ActivityCursor{}, ErrInvalidCursor
+	}
+	at, id, found := strings.Cut(strings.TrimPrefix(string(decoded), "k:"), "|")
+	if !found || at == "" || id == "" {
+		return ActivityCursor{}, ErrInvalidCursor
+	}
+	return ActivityCursor{OccurredAt: at, ID: id}, nil
 }

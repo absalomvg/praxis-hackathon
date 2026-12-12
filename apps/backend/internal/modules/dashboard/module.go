@@ -26,6 +26,7 @@ func Register(mux *http.ServeMux, sources Sources, guard access.Guard) {
 	mux.HandleFunc(presentation.ChargeRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Charge))
 	mux.HandleFunc(presentation.CustomersRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Customers))
 	mux.HandleFunc(presentation.CustomerRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Customer))
+	mux.HandleFunc(presentation.ActivityRoutePattern, guard.Contractor(presentation.PathParamContractorID, handler.Activity))
 }
 
 // NewOnboardingSource adapts the public onboarding API to domain.ProfileSource.

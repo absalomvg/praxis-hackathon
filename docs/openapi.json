@@ -2502,7 +2502,7 @@
           "dashboard"
         ],
         "summary": "Recent activity feed",
-        "description": "Initial load of the feed; live updates arrive through `streamDashboardEvents`.\n\n**Status:** contract defined; not implemented yet.",
+        "description": "Initial load of the feed; live updates arrive through `streamDashboardEvents`.",
         "parameters": [
           {
             "name": "contractorId",

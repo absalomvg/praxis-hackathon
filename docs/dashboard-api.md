@@ -19,7 +19,7 @@ Base: `/api/contractors/{contractorId}/dashboard`. Todas las rutas implementadas
 | `GET /customers/{customerId}?limit&cursor` | Detalle del cliente y su historial | Implementado |
 | `GET /charges?status&overdue&customerId&tag&search&from&to&sort&limit&cursor` | Tabla de cobros, con totales | Implementado |
 | `GET /charges/{chargeId}` | Detalle del cobro y su historial de eventos | Implementado |
-| `GET /activity?limit&cursor` | Actividad reciente | Contrato |
+| `GET /activity?limit&cursor` | Actividad reciente (bitácora de cobros) | Implementado |
 | `GET /events` (SSE) | Sello PAGADO en vivo | Contrato |
 
 ### Actualizar

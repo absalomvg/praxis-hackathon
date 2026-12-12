@@ -39,6 +39,13 @@ func Build(input Request) (Payment, string, map[string]string) {
 	return payment, method, nil
 }
 
+// Created fecha un cobro nuevo con el reloj del caso de uso (creación = última actualización).
+func Created(payment Payment, now time.Time) Payment {
+	payment.CreatedAt = formatInstant(now)
+	payment.UpdatedAt = payment.CreatedAt
+	return payment
+}
+
 // validate revisa los campos del cobro y, si se indica, el método del intento.
 func validate(payment Payment, method string) map[string]string {
 	errors := map[string]string{}

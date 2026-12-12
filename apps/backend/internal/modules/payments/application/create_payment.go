@@ -58,6 +58,7 @@ func (act *CreatePayment) Create(ctx context.Context, input domain.Request) (dom
 		return domain.View{}, nil, err
 	}
 	now := act.now()
+	payment = domain.Created(payment, now)
 	payment.Attempt, err = requestAttempt(ctx, act.collector, act.links, payment, method, account.BankAccountID, now)
 	if err != nil {
 		return domain.View{}, nil, err
