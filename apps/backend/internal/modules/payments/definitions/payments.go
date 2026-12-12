@@ -113,6 +113,16 @@ const (
 	PaidOther    = "other"
 )
 
+// Tipos de evento de la bitácora de cobros. Cada cambio de un cobro escribe uno, en la misma
+// transacción. Coinciden con los tipos de actividad del dashboard.
+const (
+	EventChargeCreated   = "charge_created"
+	EventChargeUpdated   = "charge_updated"
+	EventPaymentReceived = "payment_received"
+	EventReminderSent    = "reminder_sent"
+	EventChargeCancelled = "charge_cancelled"
+)
+
 // FirstVersion es la versión de un cobro recién creado; cada cambio la incrementa.
 const FirstVersion = 1
 

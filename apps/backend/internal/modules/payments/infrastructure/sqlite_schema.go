@@ -26,6 +26,12 @@ func paymentMigrations() []database.Migration {
 			Name:       "charges_and_attempts",
 			Statements: chargesAndAttempts(),
 		},
+		{
+			// Bitácora de cobros; se reconstruye la historia de los cobros existentes.
+			Version:    3,
+			Name:       "payment_events",
+			Statements: paymentEvents(),
+		},
 	}
 }
 
@@ -104,5 +110,30 @@ func chargesAndAttempts() []string {
 		`ALTER TABLE payments DROP COLUMN codi_qr_string`,
 		`ALTER TABLE payments DROP COLUMN codi_qr_image`,
 		`CREATE INDEX IF NOT EXISTS payments_vendor ON payments(vendor_id, created_at)`,
+	}
+}
+
+// paymentEvents crea la bitácora y registra, para cada cobro existente, su creación y su pago.
+func paymentEvents() []string {
+	return []string{
+		`CREATE TABLE payment_events (
+			id           TEXT PRIMARY KEY,
+			payment_id   TEXT NOT NULL,
+			vendor_id    TEXT NOT NULL,
+			type         TEXT NOT NULL,
+			amount_cents INTEGER NOT NULL,
+			method       TEXT NOT NULL DEFAULT '',
+			fields       TEXT NOT NULL DEFAULT '',
+			at           TEXT NOT NULL)`,
+		`CREATE INDEX payment_events_vendor ON payment_events(vendor_id, at, id)`,
+		`CREATE INDEX payment_events_payment ON payment_events(payment_id, at, id)`,
+		`INSERT INTO payment_events (id, payment_id, vendor_id, type, amount_cents, method, at)
+		SELECT p.id || '-created', p.id, p.vendor_id, '` + definitions.EventChargeCreated + `', p.amount_cents,
+			COALESCE((SELECT method FROM payment_attempts WHERE payment_id = p.id ORDER BY created_at, rowid LIMIT 1), ''),
+			p.created_at
+		FROM payments p`,
+		`INSERT INTO payment_events (id, payment_id, vendor_id, type, amount_cents, method, at)
+		SELECT id || '-paid', id, vendor_id, '` + definitions.EventPaymentReceived + `', amount_cents, paid_method, paid_at
+		FROM payments WHERE status = '` + definitions.ChargePaid + `' AND paid_at IS NOT NULL`,
 	}
 }

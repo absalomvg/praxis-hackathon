@@ -32,7 +32,7 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 
 ### Fase 2 · Ciclo de vida del cobro (`payments`) — núcleo del MVP
 - [x] **2.1** Modelo: cobro (`status`, `version`, `paid_method`, `paid_at`, `cancelled_at`, `updated_at`, `last_reminder_at`) + tabla `payment_attempts` (método, `pey_id`, link/QR, `expires_at`, estado). Migrar los cobros existentes a cobro + 1 intento.
-- [ ] **2.2** Bitácora `payment_events` (creado, editado, pagado, cancelado, recordatorio) escrita en la misma transacción que cada cambio. Fuente única para actividad e historial.
+- [x] **2.2** Bitácora `payment_events` (creado, editado, pagado, cancelado, recordatorio) escrita en la misma transacción que cada cambio. Fuente única para actividad e historial.
 - [ ] **2.3** Webhook: marca intento + cobro pagado con su método; pago tardío sobre `cancelled` → `paid`.
 - [ ] **2.4** Acciones: cancelar, pago manual, editar (con `version`), recordar (24 h), nuevo intento (`POST /api/payments/{id}/attempts`).
 - [x] **2.5** Vencimiento del intento derivado de `expires_at` (sin procesos en segundo plano).

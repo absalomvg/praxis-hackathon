@@ -66,8 +66,16 @@ func TestMigrationsUpgradeLegacyPaymentsToChargesAndAttempts(t *testing.T) {
 			t.Fatalf("legacy column %s still on payments (count=%d err=%v)", column, count, err)
 		}
 	}
+	if events, err := repository.EventsByPayment("old-link"); err != nil || len(events) != 2 ||
+		events[0].Type != definitions.EventPaymentReceived || events[0].At != "2026-11-03T09:00:00Z" || events[0].Method != definitions.PaidCard ||
+		events[1].Type != definitions.EventChargeCreated || events[1].Method != definitions.MethodPaymentLink {
+		t.Fatalf("old-link history backfilled: %v %+v", err, events)
+	}
+	if events, err := repository.EventsByPayment("old-qr"); err != nil || len(events) != 1 || events[0].AmountCents != 100 {
+		t.Fatalf("old-qr history backfilled: %v %+v", err, events)
+	}
 	var version int
-	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations WHERE module = 'payments'`).Scan(&version); err != nil || version != 2 {
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations WHERE module = 'payments'`).Scan(&version); err != nil || version != 3 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	if _, err := NewSQLiteRepository(db); err != nil {

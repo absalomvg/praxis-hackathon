@@ -13,6 +13,7 @@ type MemoryRepository struct {
 	order    []string
 	charges  map[string]domain.Payment
 	attempts map[string][]domain.Attempt
+	events   []domain.Event
 	webhooks map[string]struct{}
 }
 
@@ -36,6 +37,10 @@ func (repository *MemoryRepository) Create(payment domain.Payment) (domain.Payme
 	if err != nil {
 		return domain.Payment{}, err
 	}
+	created, err := prepareEvent(domain.CreatedEvent(payment))
+	if err != nil {
+		return domain.Payment{}, err
+	}
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
 	charge := payment
@@ -43,6 +48,7 @@ func (repository *MemoryRepository) Create(payment domain.Payment) (domain.Payme
 	repository.charges[payment.ID] = charge
 	repository.order = append(repository.order, payment.ID)
 	repository.attempts[payment.ID] = append(repository.attempts[payment.ID], payment.Attempt)
+	repository.events = append(repository.events, created)
 	return payment, nil
 }
 
@@ -86,8 +92,13 @@ func (repository *MemoryRepository) SettleByReference(peyID, paymentID, paidAt s
 		charge.PaidAt = paidAt
 		charge.Version++
 		charge.UpdatedAt = paidAt
+		paid, err := prepareEvent(domain.PaidEvent(charge))
+		if err != nil {
+			return domain.Payment{}, false, err
+		}
 		repository.charges[chargeID] = charge
 		repository.attempts[chargeID][index].Status = definitions.AttemptPaid
+		repository.events = append(repository.events, paid)
 	}
 	payment, _ := repository.load(chargeID)
 	return payment, true, nil
@@ -105,6 +116,43 @@ func (repository *MemoryRepository) RecordWebhook(webhookID string) (bool, error
 	}
 	repository.webhooks[webhookID] = struct{}{}
 	return false, nil
+}
+
+// EventsByVendor devuelve la bitácora del vendedor, más recientes primero, después de cursor.
+func (repository *MemoryRepository) EventsByVendor(vendorID string, after domain.EventCursor, limit int) ([]domain.Event, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	events := make([]domain.Event, 0)
+	for _, event := range repository.events {
+		if event.VendorID == vendorID {
+			events = append(events, event)
+		}
+	}
+	newestFirst(events)
+	page := make([]domain.Event, 0, limit)
+	for _, event := range events {
+		if len(page) == limit {
+			break
+		}
+		if afterCursor(event, after) {
+			page = append(page, event)
+		}
+	}
+	return page, nil
+}
+
+// EventsByPayment devuelve la bitácora de un cobro, más recientes primero.
+func (repository *MemoryRepository) EventsByPayment(paymentID string) ([]domain.Event, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	events := make([]domain.Event, 0)
+	for _, event := range repository.events {
+		if event.PaymentID == paymentID {
+			events = append(events, event)
+		}
+	}
+	newestFirst(events)
+	return events, nil
 }
 
 // Stored devuelve los cobros guardados con su intento vigente, del más antiguo al más nuevo (para pruebas).

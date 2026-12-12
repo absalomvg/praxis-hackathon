@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"sort"
+	"strings"
 	"time"
 )
 
@@ -43,4 +45,46 @@ func prepareCreate(payment domain.Payment) (domain.Payment, error) {
 		return domain.Payment{}, errRejected
 	}
 	return payment, nil
+}
+
+// prepareEvent asigna el id del evento y revisa que tenga lo mínimo. Lo usan ambos repositorios.
+func prepareEvent(event domain.Event) (domain.Event, error) {
+	if event.PaymentID == "" || event.VendorID == "" || event.Type == "" || event.At == "" {
+		return domain.Event{}, errRejected
+	}
+	if event.ID == "" {
+		id, err := newID()
+		if err != nil {
+			return domain.Event{}, err
+		}
+		event.ID = id
+	}
+	return event, nil
+}
+
+// newestFirst ordena eventos como lo hace SQLite: at descendente y, en empate, id descendente.
+func newestFirst(events []domain.Event) {
+	sort.SliceStable(events, func(i, j int) bool {
+		if events[i].At != events[j].At {
+			return events[i].At > events[j].At
+		}
+		return events[i].ID > events[j].ID
+	})
+}
+
+// afterCursor indica si el evento va después del cursor en orden de más recientes primero.
+func afterCursor(event domain.Event, cursor domain.EventCursor) bool {
+	if cursor.At == "" {
+		return true
+	}
+	return event.At < cursor.At || (event.At == cursor.At && event.ID < cursor.ID)
+}
+
+func joinFields(fields []string) string { return strings.Join(fields, ",") }
+
+func splitFields(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	return strings.Split(raw, ",")
 }

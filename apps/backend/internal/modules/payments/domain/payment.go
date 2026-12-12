@@ -78,7 +78,8 @@ type Payment struct {
 	Attempt Attempt
 }
 
-// Repository guarda los cobros con sus intentos. Cada escritura es atómica.
+// Repository guarda los cobros con sus intentos y su bitácora. Cada escritura es atómica y
+// escribe su evento en la misma transacción (Create → charge_created, Settle → payment_received).
 type Repository interface {
 	// Allocate reserva el id del cobro antes de llamar a Pey.
 	Allocate() (string, error)
@@ -92,6 +93,10 @@ type Repository interface {
 	SettleByReference(peyID, paymentID, paidAt string) (Payment, bool, error)
 	// RecordWebhook registra webhook-id; true si ya se había procesado.
 	RecordWebhook(webhookID string) (alreadyProcessed bool, err error)
+	// EventsByVendor devuelve la bitácora del vendedor, más recientes primero, después de cursor.
+	EventsByVendor(vendorID string, after EventCursor, limit int) ([]Event, error)
+	// EventsByPayment devuelve la bitácora de un cobro, más recientes primero.
+	EventsByPayment(paymentID string) ([]Event, error)
 }
 
 // Result es el cobro que Pey aceptó.

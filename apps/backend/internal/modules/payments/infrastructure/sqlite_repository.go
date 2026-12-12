@@ -86,6 +86,9 @@ func (repository *SQLiteRepository) Create(payment domain.Payment) (domain.Payme
 	if err := insertAttempt(transaction, payment.Attempt); err != nil {
 		return domain.Payment{}, err
 	}
+	if err := insertEvent(transaction, domain.CreatedEvent(payment)); err != nil {
+		return domain.Payment{}, err
+	}
 	if err := transaction.Commit(); err != nil {
 		return domain.Payment{}, err
 	}
@@ -167,6 +170,11 @@ func (repository *SQLiteRepository) SettleByReference(peyID, paymentID, paidAt s
 	if _, err := transaction.Exec(`UPDATE payment_attempts SET status = ? WHERE id = ?`, definitions.AttemptPaid, attemptID); err != nil {
 		return domain.Payment{}, false, err
 	}
+	paid := current
+	paid.PaidMethod, paid.PaidAt = domain.PaidMethodFor(method), paidAt
+	if err := insertEvent(transaction, domain.PaidEvent(paid)); err != nil {
+		return domain.Payment{}, false, err
+	}
 	if err := transaction.Commit(); err != nil {
 		return domain.Payment{}, false, err
 	}
@@ -207,4 +215,53 @@ func (repository *SQLiteRepository) RecordWebhook(webhookID string) (bool, error
 		return false, err
 	}
 	return affected == 0, nil
+}
+
+func insertEvent(executor database.Executor, event domain.Event) error {
+	event, err := prepareEvent(event)
+	if err != nil {
+		return err
+	}
+	_, err = executor.Exec(`INSERT INTO payment_events (id, payment_id, vendor_id, type, amount_cents, method, fields, at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		event.ID, event.PaymentID, event.VendorID, event.Type, event.AmountCents, event.Method, joinFields(event.Fields), event.At)
+	return err
+}
+
+const eventColumns = `id, payment_id, vendor_id, type, amount_cents, method, fields, at`
+
+// EventsByVendor devuelve la bitácora del vendedor, más recientes primero, después de cursor.
+func (repository *SQLiteRepository) EventsByVendor(vendorID string, after domain.EventCursor, limit int) ([]domain.Event, error) {
+	rows, err := repository.db.Query(`SELECT `+eventColumns+` FROM payment_events
+		WHERE vendor_id = ? AND (? = '' OR at < ? OR (at = ? AND id < ?))
+		ORDER BY at DESC, id DESC LIMIT ?`,
+		vendorID, after.At, after.At, after.At, after.ID, limit)
+	if err != nil {
+		return nil, err
+	}
+	return scanEvents(rows)
+}
+
+// EventsByPayment devuelve la bitácora de un cobro, más recientes primero.
+func (repository *SQLiteRepository) EventsByPayment(paymentID string) ([]domain.Event, error) {
+	rows, err := repository.db.Query(`SELECT `+eventColumns+` FROM payment_events WHERE payment_id = ? ORDER BY at DESC, id DESC`, paymentID)
+	if err != nil {
+		return nil, err
+	}
+	return scanEvents(rows)
+}
+
+func scanEvents(rows *sql.Rows) ([]domain.Event, error) {
+	defer rows.Close()
+	events := make([]domain.Event, 0)
+	for rows.Next() {
+		var event domain.Event
+		var fields string
+		if err := rows.Scan(&event.ID, &event.PaymentID, &event.VendorID, &event.Type, &event.AmountCents, &event.Method, &fields, &event.At); err != nil {
+			return nil, err
+		}
+		event.Fields = splitFields(fields)
+		events = append(events, event)
+	}
+	return events, rows.Err()
 }
