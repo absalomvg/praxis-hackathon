@@ -47,7 +47,7 @@ Mapa de lo que falta en `apps/backend` para cerrar el MVP descrito en [workflow.
 
 ### Fase 4 · Plan y privacidad
 - [x] **4.1** Plan del negocio (`free` / `pro`) y límite de 5 clientes activos en `clients`.
-- [ ] **4.2** `DELETE` de la cuenta: borra cuenta, negocio, clientes y cobros por los puertos de cada módulo.
+- [x] **4.2** `DELETE /api/auth/account`: borra cobros, clientes, alta y cuenta por los puertos de cada módulo. La cuenta demo responde 403. Pey no ofrece borrado de la cuenta bancaria remota.
 
 ### Después del MVP
 `GET /trend`, SSE `/events`, notas y etiquetas, grupos y cobros programados, pagos parciales, refresco en segundo plano del estado de Pey, persistencia fuera del disco.

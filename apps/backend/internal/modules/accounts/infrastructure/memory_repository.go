@@ -219,3 +219,24 @@ func (r *MemoryRepository) UpdateCode(code domain.Code) error {
 	r.codes[code.ID] = domain.CloneCode(code)
 	return nil
 }
+
+// Delete removes the account and every session and code that belongs to it.
+func (r *MemoryRepository) Delete(accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	delete(r.accounts, accountID)
+	for tokenHash, session := range r.sessions {
+		if session.AccountID == accountID {
+			delete(r.sessions, tokenHash)
+		}
+	}
+	for id, code := range r.codes {
+		if code.AccountID == accountID {
+			delete(r.codes, id)
+		}
+	}
+	return nil
+}

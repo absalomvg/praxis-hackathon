@@ -62,6 +62,7 @@ type Handler struct {
 	verification *application.EmailVerification
 	recovery     *application.PINRecovery
 	demo         *application.Demo
+	deletion     *application.AccountDeletion
 	guard        *Guard
 	policy       domain.Policy
 	clock        domain.Clock
@@ -75,6 +76,7 @@ func New(
 	verification *application.EmailVerification,
 	recovery *application.PINRecovery,
 	demo *application.Demo,
+	deletion *application.AccountDeletion,
 	guard *Guard,
 	policy domain.Policy,
 	clock domain.Clock,
@@ -86,6 +88,7 @@ func New(
 		verification: verification,
 		recovery:     recovery,
 		demo:         demo,
+		deletion:     deletion,
 		guard:        guard,
 		policy:       policy,
 		clock:        clock,
@@ -222,6 +225,35 @@ func (h *Handler) LogInDemo(writer http.ResponseWriter, request *http.Request) {
 	}
 	setSessionCookie(writer, request, token)
 	writeJSON(writer, http.StatusOK, sessionResponse{Account: toAccountDTO(account)})
+}
+
+func (h *Handler) DeleteAccount(writer http.ResponseWriter, request *http.Request) {
+	principal, ok := access.PrincipalFrom(request.Context())
+	if !ok {
+		writeJSON(writer, http.StatusUnauthorized, errorResponse{
+			Message: definitions.MessageUnauthenticated,
+			Code:    definitions.ErrorCodeUnauthenticated,
+		})
+		return
+	}
+	if h.deletion == nil {
+		writeJSON(writer, http.StatusInternalServerError, errorResponse{Message: definitions.MessageServerFailure})
+		return
+	}
+	err := h.deletion.Delete(principal.AccountID)
+	if errors.Is(err, domain.ErrDemoProtected) {
+		writeJSON(writer, http.StatusForbidden, errorResponse{
+			Message: definitions.MessageDeleteDemo,
+			Code:    definitions.ErrorCodeDemoProtected,
+		})
+		return
+	}
+	if err != nil {
+		writeJSON(writer, http.StatusInternalServerError, errorResponse{Message: definitions.MessageServerFailure})
+		return
+	}
+	clearSessionCookie(writer, request)
+	writer.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) LogOut(writer http.ResponseWriter, request *http.Request) {

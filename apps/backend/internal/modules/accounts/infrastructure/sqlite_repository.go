@@ -365,3 +365,25 @@ func (r *SQLiteRepository) UpdateCode(code domain.Code) error {
 	}
 	return nil
 }
+
+// Delete removes the account and every session and code that belongs to it.
+func (r *SQLiteRepository) Delete(accountID string) error {
+	if accountID == "" {
+		return nil
+	}
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, statement := range []string{
+		`DELETE FROM auth_codes WHERE account_id = ?`,
+		`DELETE FROM sessions WHERE account_id = ?`,
+		`DELETE FROM accounts WHERE id = ?`,
+	} {
+		if _, err := tx.Exec(statement, accountID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

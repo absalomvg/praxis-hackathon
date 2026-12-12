@@ -100,6 +100,9 @@ type Repository interface {
 	EventsByVendor(vendorID string, after EventCursor, limit int) ([]Event, error)
 	// EventsByPayment devuelve la bitácora de un cobro, más recientes primero.
 	EventsByPayment(paymentID string) ([]Event, error)
+	// DeleteByVendor borra los cobros, sus intentos y su bitácora. No toca pey_webhooks:
+	// son la idempotencia global de Pey, no un dato del contratista. Un id vacío no borra nada.
+	DeleteByVendor(vendorID string) error
 }
 
 // Result es el cobro que Pey aceptó.

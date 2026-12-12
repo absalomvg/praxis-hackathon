@@ -65,6 +65,7 @@ const (
 	MessageInvalidCode       = "El código es inválido o expiró."
 	MessageResendTooSoon     = "Espera un minuto antes de pedir otro código."
 	MessageDemoProtected     = "No puedes cambiar el PIN de la cuenta demo."
+	MessageDeleteDemo        = "La cuenta demo no se puede eliminar."
 	MessageInvalidJSON       = "El JSON es inválido o contiene campos desconocidos."
 	MessageSingleJSON        = "Envía un único objeto JSON."
 	MessageContentType       = "Usa Content-Type application/json."

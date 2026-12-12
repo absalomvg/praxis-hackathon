@@ -78,6 +78,8 @@ var (
 type Module struct {
 	Ledger   Ledger
 	Commands Commands
+	// RemoveForVendor borra cobros, intentos y bitácora del vendedor.
+	RemoveForVendor func(vendorID string) error
 }
 
 // Register publica crear, listar y leer cobros, recordar (POST .../remind), pedir otro intento
@@ -86,13 +88,18 @@ func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.V
 	handler := presentation.New(application.NewCreatePayment(repository, vendors, clients, collector, links, now))
 	read := application.NewReadPayment(repository, now)
 	actions := application.NewChargeActions(repository, now)
+	removal := application.NewRemoval(repository)
 	mux.HandleFunc("POST /api/payments", guard.Session(handler.Create))
 	mux.HandleFunc("GET /api/payments", guard.Session(presentation.List(read)))
 	mux.HandleFunc("GET /api/payments/{paymentId}", guard.Session(presentation.Find(read)))
 	mux.HandleFunc("POST /api/payments/{paymentId}/remind", guard.Session(presentation.Remind(actions)))
 	mux.HandleFunc("POST /api/payments/{paymentId}/attempts", guard.Session(presentation.NewAttempt(application.NewRequestAttempt(repository, vendors, collector, links, now))))
 	mux.HandleFunc("POST /api/webhooks/pey", presentation.PeyWebhook(repository, webhooks, now))
-	return Module{Ledger: ledger{read: application.NewLedger(repository)}, Commands: commands{actions: actions}}
+	return Module{
+		Ledger:          ledger{read: application.NewLedger(repository)},
+		Commands:        commands{actions: actions},
+		RemoveForVendor: removal.ForVendor,
+	}
 }
 
 type ledger struct{ read *application.Ledger }

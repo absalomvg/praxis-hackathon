@@ -182,6 +182,38 @@ func (repository *MemoryRepository) EventsByVendor(vendorID string, after domain
 	return page, nil
 }
 
+// DeleteByVendor borra cobros, intentos y bitácora del vendedor. pey_webhooks se conserva.
+func (repository *MemoryRepository) DeleteByVendor(vendorID string) error {
+	if vendorID == "" {
+		return nil
+	}
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	removed := map[string]struct{}{}
+	for id, payment := range repository.charges {
+		if payment.VendorID == vendorID {
+			delete(repository.charges, id)
+			delete(repository.attempts, id)
+			removed[id] = struct{}{}
+		}
+	}
+	kept := make([]string, 0, len(repository.order))
+	for _, id := range repository.order {
+		if _, gone := removed[id]; !gone {
+			kept = append(kept, id)
+		}
+	}
+	repository.order = kept
+	keptEvents := make([]domain.Event, 0, len(repository.events))
+	for _, event := range repository.events {
+		if event.VendorID != vendorID {
+			keptEvents = append(keptEvents, event)
+		}
+	}
+	repository.events = keptEvents
+	return nil
+}
+
 // EventsByPayment devuelve la bitácora de un cobro, más recientes primero.
 func (repository *MemoryRepository) EventsByPayment(paymentID string) ([]domain.Event, error) {
 	repository.mutex.Lock()
