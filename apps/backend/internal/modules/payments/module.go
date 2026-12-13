@@ -109,6 +109,7 @@ func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.V
 	actions := application.NewChargeActions(repository, now)
 	removal := application.NewRemoval(repository)
 	mux.HandleFunc("POST /api/payments", guard.Session(handler.Create))
+	mux.HandleFunc("POST /api/payments/poster-qr", guard.Session(presentation.PosterQR(application.NewCreatePosterQR(vendors, collector))))
 	mux.HandleFunc("GET /api/payments", guard.Session(presentation.List(read)))
 	mux.HandleFunc("GET /api/payments/{paymentId}", guard.Session(presentation.Find(read)))
 	mux.HandleFunc("POST /api/payments/{paymentId}/remind", guard.Session(presentation.Remind(actions)))

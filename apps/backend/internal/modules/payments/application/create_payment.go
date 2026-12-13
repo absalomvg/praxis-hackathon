@@ -84,6 +84,13 @@ func (act *CreatePayment) resolveClient(payment domain.Payment) (domain.Client, 
 		}
 		return client, nil, nil
 	}
+	if strings.EqualFold(strings.TrimSpace(payment.ClientName), "Cliente general") {
+		return domain.Client{
+			Name:  "Cliente general",
+			Phone: strings.TrimSpace(payment.ClientPhone),
+			Email: strings.TrimSpace(payment.ClientEmail),
+		}, nil, nil
+	}
 	clients, err := act.clients.List(payment.VendorID)
 	if err != nil {
 		return domain.Client{}, nil, err

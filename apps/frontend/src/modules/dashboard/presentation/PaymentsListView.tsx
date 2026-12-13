@@ -1,5 +1,12 @@
 import { Fragment, type JSX } from 'react';
-import type { ActivityItemDto, DashboardChargeDetailDto, DashboardChargeDto, DashboardChargesDto } from '@platform/contracts';
+import type {
+  ActivityItemDto,
+  DashboardChargeDetailDto,
+  DashboardChargeDto,
+  DashboardChargesDto,
+  DashboardSummaryDto,
+  DashboardTrendDto,
+} from '@platform/contracts';
 import {
   CHARGE_BADGE_LABELS,
   CHARGE_FILTERS,
@@ -18,6 +25,8 @@ export type ChargeActionKind = 'reminder' | 'payment' | 'cancel' | 'edit';
 
 interface PaymentsListViewProps {
   readonly charges: DashboardChargesDto;
+  readonly summary?: DashboardSummaryDto | null;
+  readonly trend?: DashboardTrendDto | null;
   readonly filter: ChargeFilter;
   readonly filterCounts: Record<ChargeFilter, number>;
   readonly search: string;
@@ -77,6 +86,8 @@ function privateMeta(charge: DashboardChargeDto): string | null {
 
 export function PaymentsListView({
   charges,
+  summary,
+  trend,
   filter,
   filterCounts,
   search,
@@ -186,11 +197,16 @@ export function PaymentsListView({
     );
   }
 
+  const trendMax =
+    trend && trend.buckets.length > 0
+      ? Math.max(1, ...trend.buckets.map((bucket) => Math.max(bucket.collectedCents, bucket.issuedCents)))
+      : 1;
+
   return (
     <div className="db-stack">
       <div className="db-section-header">
         <div>
-          <h2>Lista de pagos y estatus</h2>
+          <h2>Movimientos y balance</h2>
           <p className="db-muted">
             {charges.totals.count} {charges.totals.count === 1 ? 'cobro' : 'cobros'} · {formatMxnCents(charges.totals.amountCents)}
           </p>
@@ -200,6 +216,60 @@ export function PaymentsListView({
           <span>Nuevo cobro</span>
         </button>
       </div>
+
+      {summary && (
+        <section className="v3-balance-strip" aria-label="Resumen financiero">
+          <div className="v3-balance-grid">
+            <div className="v3-balance-card">
+              <span>Cobrado en el periodo</span>
+              <strong>{formatMxnCents(summary.collected.amountCents)}</strong>
+              <small>
+                {summary.collected.count} {summary.collected.count === 1 ? 'pago' : 'pagos'}
+              </small>
+            </div>
+            <div className="v3-balance-card">
+              <span>Por cobrar</span>
+              <strong className={summary.outstanding.amountCents > 0 ? 'is-warn' : ''}>
+                {formatMxnCents(summary.outstanding.amountCents)}
+              </strong>
+              <small>
+                {summary.outstanding.count} {summary.outstanding.count === 1 ? 'pendiente' : 'pendientes'}
+                {summary.overdue.count > 0 ? ` · ${summary.overdue.count} venc.` : ''}
+              </small>
+            </div>
+          </div>
+
+          {trend && trend.buckets.length > 0 && (
+            <div className="v2-trend" aria-label="Cobrado frente a solicitado en el periodo">
+              <div className="v2-trend-head">
+                <span className="v2-kpi-eyebrow">COBRADO VS. SOLICITADO</span>
+                <span className="v2-trend-legend">
+                  <span className="v2-trend-key is-collected">Cobrado</span>
+                  <span className="v2-trend-key is-issued">Solicitado</span>
+                </span>
+              </div>
+              <div className="v2-trend-bars">
+                {trend.buckets.map((bucket) => (
+                  <div
+                    key={`${bucket.start}-${bucket.end}`}
+                    className="v2-trend-col"
+                    title={`${bucket.start}: cobrado ${formatMxnCents(bucket.collectedCents)}, solicitado ${formatMxnCents(bucket.issuedCents)}`}
+                  >
+                    <span
+                      className="v2-trend-bar is-collected"
+                      style={{ height: `${Math.max((bucket.collectedCents / trendMax) * 100, bucket.collectedCents > 0 ? 4 : 0)}%` }}
+                    />
+                    <span
+                      className="v2-trend-bar is-issued"
+                      style={{ height: `${Math.max((bucket.issuedCents / trendMax) * 100, bucket.issuedCents > 0 ? 4 : 0)}%` }}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <section className="db-card db-stack" aria-label="Listado de cobros">
         <div className="db-section-header">

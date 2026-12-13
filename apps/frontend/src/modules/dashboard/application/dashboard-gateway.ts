@@ -15,6 +15,7 @@ import type {
   PaymentAttemptDto,
   PaymentMethodDto,
   PeriodQuery,
+  PosterQrResponse,
   TrendQuery,
   UpdateDashboardChargeRequest,
   VendorClientDto,
@@ -80,6 +81,7 @@ export interface SchedulesGateway {
 export interface PaymentsGateway {
   findCharge(chargeId: string, signal?: AbortSignal): Promise<CreatedChargeResult>;
   createCharge(contractorId: string, input: NewChargeInput): Promise<CreatedChargeResult>;
+  createPosterQr(contractorId: string, concept?: string): Promise<PosterQrResponse>;
   sendReminder(contractorId: string, chargeId: string): Promise<ReminderResult>;
   requestAttempt(contractorId: string, chargeId: string, method: PaymentMethodDto): Promise<CreatedChargeResult>;
 }

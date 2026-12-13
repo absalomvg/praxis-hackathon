@@ -65,6 +65,28 @@ func Encode(payment Payment, attempt Attempt, links Links) (string, []byte, bool
 	}
 }
 
+// EncodePosterQR arma el cuerpo de Pey para un QR CoDi fijo de monto abierto (amount=0, expiration=0)
+// dirigido directamente a la cuenta bancaria activa del negocio.
+func EncodePosterQR(vendorID, bankAccountID, concept string) (string, []byte, bool) {
+	if bankAccountID == "" {
+		return "", nil, false
+	}
+	body, err := json.Marshal(map[string]any{
+		definitions.PeyAmount:        0,
+		definitions.PeyConcept:       concept,
+		definitions.PeyExpiration:    0,
+		definitions.PeyBankAccountID: bankAccountID,
+		definitions.PeyMetadata: map[string]string{
+			"vendorId": vendorID,
+			"type":     "poster_static_qr",
+		},
+	})
+	if err != nil {
+		return "", nil, false
+	}
+	return definitions.PeyPathCodiQR, body, true
+}
+
 // Decode lee la respuesta de Pey según el método.
 func Decode(method string, payload []byte) (Result, bool) {
 	var body map[string]any

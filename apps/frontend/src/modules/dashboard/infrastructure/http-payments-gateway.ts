@@ -4,6 +4,7 @@ import type {
   CreatePaymentIntentRequest,
   PaymentIntentDto,
   PaymentStatusDto,
+  PosterQrResponse,
 } from '@platform/contracts';
 import {
   DashboardApiError,
@@ -109,6 +110,21 @@ export const httpPaymentsGateway: PaymentsGateway = {
     if (!response.ok) throw await readError(response, 'No fue posible crear el cobro.');
     const intent: PaymentIntentDto = await response.json();
     return toResult(intent, input.customerId, input.dueDate);
+  },
+
+  async createPosterQr(contractorId, concept): Promise<PosterQrResponse> {
+    const response = await fetch('/api/payments/poster-qr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        vendorId: contractorId,
+        ...(concept?.trim() ? { concept: concept.trim() } : {}),
+      }),
+    });
+    if (!response.ok) {
+      throw await readError(response, 'No fue posible generar el QR fijo para cartel.');
+    }
+    return (await response.json()) as PosterQrResponse;
   },
 
   async sendReminder(_contractorId, chargeId): Promise<ReminderResult> {

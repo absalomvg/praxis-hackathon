@@ -241,7 +241,7 @@
   height: 100%;
   background: var(--flow-accent);
   border-radius: 999px;
-  transition: width 1.05s ease-out;
+  transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ob-creating-steps {
@@ -307,7 +307,7 @@
   font-size: 1.45rem;
   font-weight: 800;
   flex-shrink: 0;
-  animation: obPopIn 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: obPopIn 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @keyframes obPopIn {

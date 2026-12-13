@@ -1,159 +1,195 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type {
   CustomerRowDto,
-  DashboardChargeDto,
   DashboardProfileDto,
-  DashboardSummaryDto,
-  DashboardTrendDto,
-  PaymentMethodDto,
 } from '@platform/contracts';
 import type { CreatedChargeResult, NewChargeInput } from '../application/dashboard-gateway';
 import {
-  CHARGE_BADGE_LABELS,
   CODI_RECOMMENDED_MAX_CENTS,
   CONCEPT_MAX_LENGTH,
-  QUICK_AMOUNT_PESOS,
-  QUICK_CONCEPTS,
-  SCHEDULE_CHANNEL_LABELS,
-  SCHEDULE_FREQUENCY_LABELS,
-  chargeBadge,
-  customerDisplayLabel,
-  formatDate,
-  formatInstant,
+  MX_PHONE_DIGITS,
   formatMxnCents,
   pesosToCents,
   todayInMexico,
-  type ClientGroup,
   type CustomerProfileRecord,
-  type ScheduledCharge,
+  type NewCustomerInput,
 } from '../domain/dashboard';
+import { formatMxPhone, mxPhoneDigits } from '../../../shared/phone';
 import {
-  ArrowRightIcon,
-  BoltIcon,
+  ArrowLeftIcon,
   CalendarClockIcon,
+  PrinterIcon,
   QrCodeIcon,
-  ShieldCheckIcon,
   SmartphoneIcon,
   UsersIcon,
+  XIcon,
 } from './DashboardIcons';
 
 interface QuickChargeHomeProps {
   readonly profile: DashboardProfileDto;
-  readonly summary: DashboardSummaryDto;
-  readonly trend: DashboardTrendDto | null;
-  readonly recentCharges: readonly DashboardChargeDto[];
   readonly customers: readonly CustomerRowDto[];
   readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
-  readonly groups: readonly ClientGroup[];
-  readonly schedules: readonly ScheduledCharge[];
   readonly selectedCustomerId: string;
   readonly clabeLabel: string;
+  readonly initialStep?: 'home' | 'amount';
+  readonly initialMethod?: 'CODI_QR' | 'CODI_PUSH';
   readonly onSelectCustomer: (customerId: string) => void;
   readonly onCreateCharge: (input: NewChargeInput) => Promise<CreatedChargeResult>;
-  readonly onChargeGroup: (group: ClientGroup, method: PaymentMethodDto) => Promise<void>;
+  readonly onQuickCreateCustomer: (input: NewCustomerInput) => Promise<CustomerProfileRecord>;
   readonly onChargeCreated: (result: CreatedChargeResult) => void;
   readonly onOpenGroups: () => void;
-  readonly onOpenScheduleNew: (prefill?: { customerId?: string; groupId?: string; concept?: string; amountPesos?: string }) => void;
-  readonly onOpenCharges: (filter?: 'all' | 'pending' | 'overdue') => void;
-  readonly onOpenQuickAddClient: () => void;
+  readonly onOpenScheduleNew: () => void;
+  readonly onOpenPoster: () => void;
+  readonly onOpenClients: () => void;
   readonly onOpenProfile: () => void;
 }
 
-function TrendChart({ trend }: { readonly trend: DashboardTrendDto | null }) {
-  if (!trend || trend.buckets.length === 0) return null;
-  const max = Math.max(1, ...trend.buckets.map((bucket) => Math.max(bucket.collectedCents, bucket.issuedCents)));
-  return (
-    <section className="v2-trend" aria-label="Cobrado frente a solicitado en el periodo">
-      <div className="v2-trend-head">
-        <span className="v2-kpi-eyebrow">COBRADO VS. SOLICITADO</span>
-        <span className="v2-trend-legend">
-          <span className="v2-trend-key is-collected">Cobrado</span>
-          <span className="v2-trend-key is-issued">Solicitado</span>
-        </span>
-      </div>
-      <div className="v2-trend-bars">
-        {trend.buckets.map((bucket) => (
-          <div
-            key={`${bucket.start}-${bucket.end}`}
-            className="v2-trend-col"
-            title={`${bucket.start}: cobrado ${formatMxnCents(bucket.collectedCents)}, emitido ${formatMxnCents(bucket.issuedCents)}`}
-          >
-            <span className="v2-trend-bar is-collected" style={{ height: `${Math.max((bucket.collectedCents / max) * 100, bucket.collectedCents > 0 ? 4 : 0)}%` }} />
-            <span className="v2-trend-bar is-issued" style={{ height: `${Math.max((bucket.issuedCents / max) * 100, bucket.issuedCents > 0 ? 4 : 0)}%` }} />
-          </div>
-        ))}
-      </div>
-    </section>
-  );
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'C';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[1]![0] ?? ''}`.toUpperCase();
 }
-
-const BADGE_CLASS: Record<string, string> = {
-  pending: 'is-pending',
-  overdue: 'is-overdue',
-  paid: 'is-paid',
-  cancelled: 'is-cancelled',
-};
 
 export function QuickChargeHome({
   profile,
-  summary,
-  trend,
-  recentCharges,
   customers,
   customerDetails,
-  groups,
-  schedules,
   selectedCustomerId,
   clabeLabel,
+  initialStep = 'home',
+  initialMethod = 'CODI_QR',
   onSelectCustomer,
   onCreateCharge,
-  onChargeGroup,
+  onQuickCreateCustomer,
   onChargeCreated,
   onOpenGroups,
   onOpenScheduleNew,
-  onOpenCharges,
-  onOpenQuickAddClient,
+  onOpenPoster,
+  onOpenClients,
   onOpenProfile,
 }: QuickChargeHomeProps) {
   const baseId = useId();
   const submittingRef = useRef(false);
-  const [amount, setAmount] = useState('500');
-  const [concept, setConcept] = useState<string>(QUICK_CONCEPTS[0]);
-  const [method, setMethod] = useState<'CODI_QR' | 'CODI_PUSH'>('CODI_QR');
-  const [recipientValue, setRecipientValue] = useState<string>(selectedCustomerId);
+  const amountInputRef = useRef<HTMLInputElement>(null);
+
+  const [step, setStep] = useState<'home' | 'amount'>(initialStep);
+  const [method, setMethod] = useState<'CODI_QR' | 'CODI_PUSH'>(initialMethod);
+  const [amount, setAmount] = useState('');
+  const [concept, setConcept] = useState('');
+  const [walkInPhone, setWalkInPhone] = useState('');
+  const [payerId, setPayerId] = useState<string>(initialStep === 'amount' ? selectedCustomerId : '');
+
+  const [sheet, setSheet] = useState<'closed' | 'picker' | 'new-client'>('closed');
+  const [newName, setNewName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [savingClient, setSavingClient] = useState(false);
+  const [clientError, setClientError] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Sync recipient if user jumped here from a specific client card.
-  const effectiveRecipient =
-    recipientValue.startsWith('group:') || customers.some((row) => row.customerId === recipientValue)
-      ? recipientValue
-      : selectedCustomerId;
+  useEffect(() => {
+    if (step === 'amount') {
+      const timer = window.setTimeout(() => amountInputRef.current?.focus(), 120);
+      return () => window.clearTimeout(timer);
+    }
+  }, [step]);
 
-  const selectedGroup = effectiveRecipient.startsWith('group:')
-    ? groups.find((g) => g.groupId === effectiveRecipient.slice(6))
-    : undefined;
-  const selectedCustomer = !selectedGroup ? customers.find((c) => c.customerId === effectiveRecipient) : undefined;
+  useEffect(() => {
+    if (sheet === 'closed') return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSheet('closed');
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheet]);
+
+  const selectedCustomer = payerId ? customers.find((c) => c.customerId === payerId) : undefined;
+  const selectedDetail = selectedCustomer ? customerDetails[selectedCustomer.customerId] : undefined;
+  const selectedPhone = selectedDetail?.phone ?? '';
 
   const amountCents = pesosToCents(amount);
-  const displayAmount = amountCents !== null ? formatMxnCents(amountCents) : '$0.00';
+  const exceedsCodiThreshold = amountCents !== null && amountCents > CODI_RECOMMENDED_MAX_CENTS;
 
-  const activeSchedule = schedules
-    .filter((item) => item.active)
-    .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate))[0];
+  const needsInlinePhone = method === 'CODI_PUSH' && mxPhoneDigits(selectedPhone).length < MX_PHONE_DIGITS;
+  const effectivePhone = mxPhoneDigits(selectedPhone).length === MX_PHONE_DIGITS
+    ? mxPhoneDigits(selectedPhone)
+    : mxPhoneDigits(walkInPhone);
 
-  function handleRecipientChange(next: string) {
-    setRecipientValue(next);
+  const canGenerate =
+    amountCents !== null &&
+    amountCents > 0 &&
+    (!needsInlinePhone || effectivePhone.length === MX_PHONE_DIGITS);
+
+  const bankStatus = profile.business.codiStatus;
+  const bankNotice = !profile.business.bankReady
+    ? bankStatus === 'ERROR'
+      ? 'Banxico rechazó la validación de tu CLABE. Entra a tu Perfil para revisarla.'
+      : bankStatus === 'not_registered'
+        ? 'Falta activar tu CLABE para recibir cobros CoDi®. Toca aquí para activarla.'
+        : 'Tu CLABE está en validación ante Banxico (hasta 5 días hábiles). Revisa el estado aquí.'
+    : null;
+
+  function openAmountFlow(nextMethod: 'CODI_QR' | 'CODI_PUSH', customerId = '') {
+    setMethod(nextMethod);
+    setPayerId(customerId);
+    if (customerId) onSelectCustomer(customerId);
     setError(null);
-    if (next.startsWith('group:')) {
-      const grp = groups.find((g) => g.groupId === next.slice(6));
-      if (grp) {
-        setConcept(grp.defaultConcept);
-        setAmount(String(grp.unitAmountCents / 100));
-      }
+    setStep('amount');
+  }
+
+  function handleAmountInput(raw: string) {
+    let cleaned = raw.replace(/[^\d.]/g, '');
+    const parts = cleaned.split('.');
+    if (parts.length > 2) {
+      cleaned = `${parts[0]}.${parts.slice(1).join('')}`;
+    }
+    if (parts[1] && parts[1].length > 2) {
+      cleaned = `${parts[0]}.${parts[1].slice(0, 2)}`;
+    }
+    setAmount(cleaned);
+    setError(null);
+  }
+
+  async function handleQuickSaveClient(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingClient) return;
+    const trimmedName = newName.trim();
+    const digits = mxPhoneDigits(newPhone);
+    if (trimmedName.length < 2) {
+      setClientError('Escribe el nombre del cliente.');
       return;
     }
-    if (next) onSelectCustomer(next);
+    if (digits.length !== MX_PHONE_DIGITS) {
+      setClientError(`Ingresa un celular de ${MX_PHONE_DIGITS} dígitos.`);
+      return;
+    }
+
+    setSavingClient(true);
+    setClientError(null);
+    try {
+      const created = await onQuickCreateCustomer({
+        entityType: 'individual',
+        name: trimmedName,
+        phone: digits,
+        email: newEmail.trim(),
+      });
+      setPayerId(created.customerId);
+      onSelectCustomer(created.customerId);
+      setNewName('');
+      setNewPhone('');
+      setNewEmail('');
+      setSheet('closed');
+      if (step === 'home') {
+        setStep('amount');
+      }
+    } catch (err) {
+      setClientError(err instanceof Error ? err.message : 'No fue posible guardar el cliente.');
+    } finally {
+      setSavingClient(false);
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -163,42 +199,12 @@ export function QuickChargeHome({
       setError('Tu CLABE aún se está activando para recibir CoDi®. Revisa el estatus en tu Perfil.');
       return;
     }
-    if (amountCents === null) {
-      setError('Ingresa un monto mayor a $0.00 MXN y hasta $1,000,000.00 MXN.');
+    if (amountCents === null || amountCents < 1) {
+      setError('Ingresa un monto mayor a $0.00 MXN.');
       return;
     }
-    if (!concept.trim()) {
-      setError('Escribe un concepto corto para identificar el cobro.');
-      return;
-    }
-    if (selectedGroup) {
-      submittingRef.current = true;
-      setBusy(true);
-      setError(null);
-      try {
-        await onChargeGroup(
-          {
-            ...selectedGroup,
-            defaultConcept: concept.trim(),
-            unitAmountCents: amountCents,
-          },
-          method,
-        );
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'No fue posible generar los cobros del grupo.');
-      } finally {
-        submittingRef.current = false;
-        setBusy(false);
-      }
-      return;
-    }
-    if (!selectedCustomer) {
-      setError('Elige un cliente guardado para generar el cobro.');
-      return;
-    }
-    const detail = customerDetails[selectedCustomer.customerId];
-    if (method === 'CODI_PUSH' && !detail?.phone) {
-      setError('Para cobrar por CoDi® al celular elige un cliente con teléfono de 10 dígitos.');
+    if (method === 'CODI_PUSH' && effectivePhone.length !== MX_PHONE_DIGITS) {
+      setError('Para cobrar por Push al celular ingresa un número de 10 dígitos.');
       return;
     }
 
@@ -206,388 +212,513 @@ export function QuickChargeHome({
     setBusy(true);
     setError(null);
     try {
+      const resolvedConcept =
+        concept.trim().slice(0, CONCEPT_MAX_LENGTH) ||
+        (method === 'CODI_QR' ? 'Cobro QR CoDi' : 'Cobro CoDi');
       const result = await onCreateCharge({
-        customerId: selectedCustomer.customerId,
-        clientName: detail?.name ?? selectedCustomer.name,
-        clientPhone: detail?.phone,
-        clientEmail: detail?.email,
-        concept: concept.trim(),
+        customerId: selectedCustomer?.customerId ?? '',
+        clientName: selectedDetail?.name ?? selectedCustomer?.name ?? 'Cliente general',
+        clientPhone: effectivePhone || undefined,
+        clientEmail: selectedDetail?.email || undefined,
+        concept: resolvedConcept,
         amountCents,
         dueDate: todayInMexico(),
         method,
       });
       onChargeCreated(result);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No fue posible crear el cobro.');
+      setError(err instanceof Error ? err.message : 'No fue posible generar el cobro.');
     } finally {
       submittingRef.current = false;
       setBusy(false);
     }
   }
 
-  const activeGroupMemberCount = selectedGroup
-    ? selectedGroup.memberIds.filter((id) => customers.some((c) => c.customerId === id)).length
-    : 0;
-  const exceedsCodiThreshold = amountCents !== null && amountCents > CODI_RECOMMENDED_MAX_CENTS;
-
-  const ctaLabel = busy
-    ? 'Generando cobro…'
-    : selectedGroup
-      ? `Cobrar ${displayAmount} a ${selectedGroup.name} (${activeGroupMemberCount})`
-      : method === 'CODI_QR'
-        ? `Cobrar ${displayAmount} con QR CoDi®`
-        : `Enviar cobro ${displayAmount} por CoDi® al celular`;
-
-  const businessTitle = profile.business.name.trim() || profile.name;
-  const bankStatus = profile.business.codiStatus;
-  const bankNotice = !profile.business.bankReady
-    ? bankStatus === 'ERROR'
-      ? 'Banxico rechazó la validación de tu CLABE. Entra a tu Perfil para revisarla y volver a registrarla.'
-      : bankStatus === 'not_registered'
-        ? 'Falta activar tu cuenta CLABE para recibir cobros CoDi®. Entra a tu Perfil para activarla.'
-        : 'Tu CLABE está en validación ante Banxico (puede tomar desde unos minutos hasta 5 días hábiles). En cuanto quede lista podrás cobrar con CoDi®.'
-    : null;
+  const repeatCustomers = customers.slice(0, 6);
 
   return (
-    <div className="v2-home-grid">
-      {/* LEFT / MAIN COLUMN: Quick Charge */}
-      <div className="v2-home-primary">
-        {bankNotice && (
-          <div className="v2-bank-banner" role="status">
-            <div>
-              <strong>Activación de CLABE pendiente</strong>
-              <p>{bankNotice}</p>
-            </div>
-            <button type="button" className="db-btn-secondary" onClick={onOpenProfile}>
-              Revisar en Perfil
-            </button>
-          </div>
-        )}
-        {/* Compact mobile pulse bar (visible on mobile; desktop uses the right column cards) */}
-        <section className="v2-mobile-pulse" aria-label="Resumen rápido del día">
-          <button type="button" className="v2-pulse-stat" onClick={() => onOpenCharges('all')}>
-            <span className="v2-pulse-label">Cobrado</span>
-            <strong className="v2-pulse-val tabular">{formatMxnCents(summary.collected.amountCents)}</strong>
-          </button>
-          <span className="v2-pulse-divider" aria-hidden="true" />
-          <button type="button" className="v2-pulse-stat" onClick={() => onOpenCharges('pending')}>
-            <span className="v2-pulse-label">Pendientes</span>
-            <strong className="v2-pulse-val is-warn tabular">
-              {summary.outstanding.count} · {formatMxnCents(summary.outstanding.amountCents)}
-            </strong>
-          </button>
-          <span className="db-badge is-paid">0% CoDi</span>
-        </section>
-
-        <form className="v2-terminal-card" onSubmit={handleSubmit} noValidate aria-label="Terminal de cobro rápido">
-          <div className="v2-terminal-head">
-            <div>
-              <span className="v2-eyebrow">COBRO RÁPIDO</span>
-              <h2>¿Cuánto vas a cobrar?</h2>
-            </div>
-            <span className="v2-trust-pill">
-              <ShieldCheckIcon />
-              <span>0% comisión CoDi®</span>
-            </span>
-          </div>
-
-          {/* HERO AMOUNT BOX */}
-          <div className="v2-amount-hero">
-            <label htmlFor={`${baseId}-amount`} className="db-sr-only">
-              Monto a cobrar en pesos mexicanos
-            </label>
-            <div className="v2-amount-input-wrap">
-              <span className="v2-amount-currency" aria-hidden="true">
-                $
+    <div className="v3-home-wrap">
+      {step === 'home' ? (
+        <div className="v3-home-screen">
+          {bankNotice && (
+            <button type="button" className="v3-status-banner" onClick={onOpenProfile}>
+              <div>
+                <strong>Cuenta CLABE en validación</strong>
+                <span>{bankNotice}</span>
+              </div>
+              <span className="v3-chev" aria-hidden="true">
+                ›
               </span>
-              <input
-                id={`${baseId}-amount`}
-                className="v2-amount-input tabular"
-                type="number"
-                min="0.01"
-                step="0.01"
-                inputMode="decimal"
-                placeholder="0.00"
-                value={amount}
-                onChange={(event) => {
-                  setAmount(event.target.value);
-                  setError(null);
-                }}
-                required
-              />
-              <span className="v2-amount-code">MXN</span>
+            </button>
+          )}
+
+          {/* Hero Quick Charge card with 2 direct CoDi options */}
+          <section className="v3-hero-box" aria-label="Cobro rápido">
+            <span className="v3-zero-badge">0% COMISIÓN · CODI®</span>
+            <div className="v3-hero-copy">
+              <h1>Cobro rápido</h1>
+              <p>Elige la forma de cobro</p>
             </div>
 
-            <div className="v2-preset-row" role="group" aria-label="Montos rápidos en pesos">
-              {QUICK_AMOUNT_PESOS.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  className="v2-preset-chip tabular"
-                  aria-pressed={Number(amount) === preset}
-                  onClick={() => {
-                    setAmount(String(preset));
-                    setError(null);
-                  }}
-                >
-                  ${preset.toLocaleString('es-MX')}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* RECIPIENT + CONCEPT ROW */}
-          <div className="v2-terminal-fields">
-            <div className="form-field">
-              <div className="v2-field-label-row">
-                <label htmlFor={`${baseId}-recipient`}>Cliente o grupo</label>
-                <button type="button" className="v2-inline-action" onClick={onOpenQuickAddClient}>
-                  + Nuevo cliente
-                </button>
-              </div>
-              <select
-                id={`${baseId}-recipient`}
-                value={effectiveRecipient}
-                onChange={(event) => handleRecipientChange(event.target.value)}
-                disabled={busy}
-              >
-                {!effectiveRecipient && <option value="">Elige un cliente guardado</option>}
-                {customers.length > 0 && (
-                  <optgroup label="Clientes registrados">
-                    {customers.map((row) => {
-                      const detail = customerDetails[row.customerId];
-                      return (
-                        <option key={row.customerId} value={row.customerId}>
-                          {detail ? customerDisplayLabel(detail) : row.name}
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                )}
-                {groups.length > 0 && (
-                  <optgroup label="Grupos (varios clientes)">
-                    {groups.map((grp) => {
-                      const activeCount = grp.memberIds.filter((id) =>
-                        customers.some((c) => c.customerId === id),
-                      ).length;
-                      return (
-                        <option key={grp.groupId} value={`group:${grp.groupId}`}>
-                          Grupo: {grp.name} ({activeCount} {activeCount === 1 ? 'cliente' : 'clientes'})
-                        </option>
-                      );
-                    })}
-                  </optgroup>
-                )}
-              </select>
-            </div>
-
-            <div className="form-field">
-              <label htmlFor={`${baseId}-concept`}>Concepto (máx. {CONCEPT_MAX_LENGTH} caracteres)</label>
-              <input
-                id={`${baseId}-concept`}
-                type="text"
-                maxLength={CONCEPT_MAX_LENGTH}
-                placeholder="Ej. Revisión eléctrica, Mensualidad"
-                value={concept}
-                onChange={(event) => {
-                  setConcept(event.target.value);
-                  setError(null);
-                }}
-                required
-              />
-              <div className="v2-concept-chips" role="group" aria-label="Conceptos sugeridos">
-                {QUICK_CONCEPTS.map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    className="v2-mini-chip"
-                    aria-pressed={concept === preset}
-                    onClick={() => setConcept(preset)}
-                  >
-                    {preset}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* 2-WAY CODI METHOD SELECTOR (100% sin custodia · pey.mx/legal) */}
-          <div className="v2-method-section">
-            <span className="v2-method-heading">¿Cómo quieres cobrar?</span>
-            <div className="v2-method-grid v2-method-grid-2" role="group" aria-label="Método de cobro CoDi">
+            <div className="v3-hero-grid">
               <button
                 type="button"
-                className="v2-method-tile"
-                aria-pressed={method === 'CODI_QR'}
+                className="v3-method-card is-qr"
+                onClick={() => openAmountFlow('CODI_QR')}
+              >
+                <span className="v3-method-ico" aria-hidden="true">
+                  <QrCodeIcon />
+                </span>
+                <div>
+                  <strong>Generar QR</strong>
+                  <span>Presencial · tu cliente escanea</span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                className="v3-method-card is-push"
+                onClick={() => openAmountFlow('CODI_PUSH')}
+              >
+                <span className="v3-method-ico" aria-hidden="true">
+                  <SmartphoneIcon />
+                </span>
+                <div>
+                  <strong>Push al celular</strong>
+                  <span>Presencial o A Distancia</span>
+                </div>
+              </button>
+            </div>
+          </section>
+
+          {/* Repeat clients strip (PayPal "Send again" pattern) */}
+          {repeatCustomers.length > 0 && (
+            <section className="v3-section" aria-label="Cobrar de nuevo">
+              <div className="v3-section-head">
+                <h2>Cobrar de nuevo</h2>
+                <button type="button" className="v3-text-link" onClick={onOpenClients}>
+                  Ver todos ›
+                </button>
+              </div>
+              <div className="v3-avatar-strip">
+                {repeatCustomers.map((customer) => (
+                  <button
+                    key={customer.customerId}
+                    type="button"
+                    className="v3-avatar-action"
+                    onClick={() => openAmountFlow('CODI_PUSH', customer.customerId)}
+                  >
+                    <span className="v3-avatar-dot" aria-hidden="true">
+                      {initialsFor(customer.name)}
+                    </span>
+                    <span>{customer.name.split(/\s+/)[0]}</span>
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="v3-avatar-action"
+                  onClick={() => {
+                    setClientError(null);
+                    setSheet('new-client');
+                  }}
+                >
+                  <span className="v3-avatar-dot is-dark" aria-hidden="true">
+                    +
+                  </span>
+                  <span>Nuevo</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          {/* Compact secondary shortcuts */}
+          <section className="v3-section" aria-label="Más formas de cobrar">
+            <div className="v3-section-head">
+              <h2>Más formas de cobrar</h2>
+            </div>
+            <div className="v3-shortcut-grid">
+              <button type="button" className="v3-shortcut-tile" onClick={onOpenGroups}>
+                <span className="v3-shortcut-ico" aria-hidden="true">
+                  <UsersIcon />
+                </span>
+                <span>Grupos</span>
+              </button>
+              <button type="button" className="v3-shortcut-tile" onClick={onOpenScheduleNew}>
+                <span className="v3-shortcut-ico" aria-hidden="true">
+                  <CalendarClockIcon />
+                </span>
+                <span>Programados</span>
+              </button>
+              <button type="button" className="v3-shortcut-tile" onClick={onOpenPoster}>
+                <span className="v3-shortcut-ico" aria-hidden="true">
+                  <PrinterIcon />
+                </span>
+                <span>Cartel QR</span>
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : (
+        /* STEP 2: GIANT AMOUNT CAPTURE (NO preset chips, NO redundant receive box) */
+        <form className="v3-amount-screen" onSubmit={handleSubmit} noValidate>
+          <div className="v3-sub-topbar">
+            <button
+              type="button"
+              className="v3-icon-btn"
+              aria-label="Volver al inicio"
+              disabled={busy}
+              onClick={() => setStep('home')}
+            >
+              <ArrowLeftIcon />
+            </button>
+
+            <div className="v3-method-switch" role="group" aria-label="Método CoDi">
+              <button
+                type="button"
+                className={method === 'CODI_QR' ? 'is-active' : ''}
+                disabled={busy}
                 onClick={() => {
                   setMethod('CODI_QR');
                   setError(null);
                 }}
               >
-                <QrCodeIcon />
-                <strong>QR CoDi®</strong>
-                <span>Presencial · 0% comisión</span>
+                QR CoDi®
               </button>
               <button
                 type="button"
-                className="v2-method-tile"
-                aria-pressed={method === 'CODI_PUSH'}
+                className={method === 'CODI_PUSH' ? 'is-active' : ''}
+                disabled={busy}
                 onClick={() => {
                   setMethod('CODI_PUSH');
                   setError(null);
                 }}
               >
-                <SmartphoneIcon />
-                <strong>CoDi® al celular</strong>
-                <span>Llega a la app bancaria · 0%</span>
+                Push celular
               </button>
             </div>
-          </div>
 
-          {exceedsCodiThreshold && (
-            <p role="note" className="v2-threshold-notice">
-              Aviso CoDi®: algunos bancos limitan pagos CoDi® a $8,000 MXN por operación o al tope digital (MTU ~ $12,800 MXN) configurado por tu cliente. Si su banco lo rechaza, divide el cobro en parcialidades.
-            </p>
-          )}
-
-          {error && (
-            <p role="alert" className="db-error-banner">
-              {error}
-            </p>
-          )}
-
-          {/* PRIMARY CTA + SCHEDULE SHORTCUT */}
-          <div className="v2-terminal-cta-row">
-            <button type="submit" className="db-btn-accent v2-btn-lg v2-cta-main" disabled={busy}>
-              <BoltIcon />
-              <span>{ctaLabel}</span>
-              <ArrowRightIcon />
-            </button>
             <button
               type="button"
-              className="db-btn-secondary v2-btn-lg v2-cta-schedule"
-              onClick={() =>
-                onOpenScheduleNew({
-                  customerId: selectedCustomer?.customerId,
-                  groupId: selectedGroup?.groupId,
-                  concept: concept.trim(),
-                  amountPesos: amount,
-                })
-              }
+              className="v3-icon-btn"
+              aria-label="Cancelar cobro"
+              disabled={busy}
+              onClick={() => setStep('home')}
             >
-              <CalendarClockIcon />
-              <span>Programar</span>
+              <XIcon />
             </button>
           </div>
 
-          <p className="v2-terminal-footnote">
-            <ShieldCheckIcon />
-            <span>
-              Llega directo a la CLABE {clabeLabel} de <strong>{businessTitle}</strong> · Sin custodia de fondos.
-            </span>
-          </p>
-        </form>
+          <div className="v3-amount-body">
+            {/* Payer header + Save/Select client trigger */}
+            <div>
+              <div className="v3-payer-head">
+                <span className="v3-payer-label">
+                  {selectedCustomer ? selectedCustomer.name : 'Cliente general'}
+                </span>
+                {selectedCustomer && (
+                  <button
+                    type="button"
+                    className="v3-text-link"
+                    disabled={busy}
+                    onClick={() => setPayerId('')}
+                  >
+                    Quitar
+                  </button>
+                )}
+              </div>
 
-        {/* Mobile shortcuts for Groups & Scheduled */}
-        <section className="v2-mobile-shortcuts" aria-label="Accesos rápidos de cobro">
-          <button type="button" className="v2-shortcut-btn" onClick={onOpenGroups}>
-            <UsersIcon />
-            <span>Cobrar a grupo ({groups.length})</span>
-          </button>
-          <button type="button" className="v2-shortcut-btn" onClick={() => onOpenScheduleNew()}>
-            <CalendarClockIcon />
-            <span>Programados ({schedules.filter((s) => s.active).length})</span>
-          </button>
-        </section>
-      </div>
+              <button
+                type="button"
+                className="v3-payer-strip"
+                disabled={busy}
+                onClick={() => {
+                  setClientError(null);
+                  setSheet('picker');
+                }}
+              >
+                <span className="v3-payer-left">
+                  <span className="v3-payer-av" aria-hidden="true">
+                    {selectedCustomer ? initialsFor(selectedCustomer.name) : '+'}
+                  </span>
+                  <span className="v3-payer-meta">
+                    <strong>
+                      {selectedCustomer ? selectedCustomer.name : 'Guardar cliente (opcional)'}
+                    </strong>
+                    <span>
+                      {selectedCustomer
+                        ? selectedPhone
+                          ? `+52 ${formatMxPhone(mxPhoneDigits(selectedPhone))} · Toca para cambiar`
+                          : 'Toca para cambiar de cliente'
+                        : 'Toca para elegir uno guardado o registrar nuevo'}
+                    </span>
+                  </span>
+                </span>
+                <span className="v3-chev" aria-hidden="true">
+                  ›
+                </span>
+              </button>
+            </div>
 
-      {/* RIGHT COLUMN (Desktop sidebar / Mobile below fold): Pulse + Next Scheduled + Recent Activity */}
-      <aside className="v2-home-aside" aria-label="Pulso del día y actividad reciente">
-        <div className="v2-aside-kpis">
-          <button type="button" className="v2-kpi-tile" onClick={() => onOpenCharges('all')}>
-            <span className="v2-kpi-eyebrow">COBRADO ESTE MES</span>
-            <strong className="v2-kpi-num tabular">{formatMxnCents(summary.collected.amountCents)}</strong>
-            <span className="v2-kpi-sub is-ok">
-              {summary.collected.count} pagos · Ahorro {formatMxnCents(summary.commissionSavings.amountCents)}
-            </span>
-          </button>
-          <button type="button" className="v2-kpi-tile" onClick={() => onOpenCharges('pending')}>
-            <span className="v2-kpi-eyebrow">POR COBRAR</span>
-            <strong className="v2-kpi-num is-warn tabular">{formatMxnCents(summary.outstanding.amountCents)}</strong>
-            <span className="v2-kpi-sub">
-              {summary.outstanding.count} pendientes
-              {summary.overdue.count > 0 ? ` · ${summary.overdue.count} vencidos` : ' · Al día'}
-            </span>
-          </button>
-        </div>
+            {needsInlinePhone && (
+              <div className="v3-field">
+                <label htmlFor={`${baseId}-push-phone`}>Celular del cliente (10 dígitos)</label>
+                <div className="v3-input-box">
+                  <span className="v3-prefix" aria-hidden="true">
+                    +52
+                  </span>
+                  <input
+                    id={`${baseId}-push-phone`}
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="55 1234 5678"
+                    value={formatMxPhone(mxPhoneDigits(walkInPhone))}
+                    disabled={busy}
+                    onChange={(event) => {
+                      setWalkInPhone(mxPhoneDigits(event.target.value));
+                      setError(null);
+                    }}
+                  />
+                </div>
+              </div>
+            )}
 
-        <TrendChart trend={trend} />
+            {/* Giant clean numeric amount (NO preset chips) */}
+            <div className="v3-amount-block">
+              <label htmlFor={`${baseId}-amount`} className="v3-amount-eyebrow">
+                Monto a cobrar
+              </label>
+              <div className="v3-amount-row">
+                <div className="v3-amount-left">
+                  <span className="v3-amount-dollar" aria-hidden="true">
+                    $
+                  </span>
+                  <input
+                    ref={amountInputRef}
+                    id={`${baseId}-amount`}
+                    className="v3-amount-giant"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={amount}
+                    disabled={busy}
+                    onChange={(event) => handleAmountInput(event.target.value)}
+                  />
+                </div>
+                <span className="v3-currency-pill">MXN</span>
+              </div>
+              <span className="v3-amount-footnote">
+                0% comisión con CoDi® · directo a tu {clabeLabel}
+              </span>
+            </div>
 
-        <article className="v2-next-schedule-card">
-          <div className="v2-next-schedule-head">
-            <span className="v2-next-eyebrow">PRÓXIMO COBRO PROGRAMADO</span>
-            {activeSchedule && (
-              <span className="v2-dark-pill">{SCHEDULE_FREQUENCY_LABELS[activeSchedule.frequency]}</span>
+            {exceedsCodiThreshold && (
+              <p role="note" className="v2-threshold-notice">
+                En montos mayores a $8,000 MXN, el banco de tu cliente puede aplicar su límite de transferencia
+                (MTU).
+              </p>
+            )}
+
+            <div className="v3-field">
+              <label htmlFor={`${baseId}-concept`}>Concepto (opcional)</label>
+              <div className="v3-input-box">
+                <input
+                  id={`${baseId}-concept`}
+                  type="text"
+                  maxLength={CONCEPT_MAX_LENGTH}
+                  placeholder="Ej. Revisión eléctrica"
+                  value={concept}
+                  disabled={busy}
+                  onChange={(event) => setConcept(event.target.value)}
+                />
+              </div>
+            </div>
+
+            {error && (
+              <p role="alert" className="db-error-banner">
+                {error}
+              </p>
             )}
           </div>
-          {activeSchedule ? (
-            <>
-              <strong>{activeSchedule.title}</strong>
-              <p>
-                {formatDate(activeSchedule.nextRunDate)} · {activeSchedule.runTime} hrs ·{' '}
-                <span className="tabular">{formatMxnCents(activeSchedule.totalAmountCents)}</span> (
-                {SCHEDULE_CHANNEL_LABELS[activeSchedule.channel]})
-              </p>
-            </>
-          ) : (
-            <>
-              <strong>Automatiza tus cobros recurrentes</strong>
-              <p>Programa cobros semanales o mensuales a clientes y grupos en 1 minuto.</p>
-            </>
-          )}
-          <button type="button" className="v2-dark-btn" onClick={() => onOpenScheduleNew()}>
-            <CalendarClockIcon />
-            <span>{activeSchedule ? 'Ver o programar otro' : 'Programar primer cobro'}</span>
-          </button>
-        </article>
 
-        <article className="db-card v2-recent-card">
-          <div className="db-section-header">
-            <h3>Actividad reciente</h3>
-            <button type="button" className="v2-inline-action" onClick={() => onOpenCharges('all')}>
-              Ver todos ›
+          <div className="v3-amount-footer">
+            <button
+              type="submit"
+              className="v3-cta-primary"
+              disabled={!canGenerate || busy}
+              aria-busy={busy}
+            >
+              {busy
+                ? 'Generando cobro…'
+                : method === 'CODI_QR'
+                  ? amountCents
+                    ? `Generar QR CoDi® · ${formatMxnCents(amountCents)}`
+                    : 'Generar QR CoDi®'
+                  : amountCents
+                    ? `Enviar Push CoDi® · ${formatMxnCents(amountCents)}`
+                    : 'Enviar Push CoDi®'}
             </button>
           </div>
-          {recentCharges.length === 0 ? (
-            <p className="db-muted">
-              Aún no registras cobros. Genera tu primer QR CoDi o enlace desde la terminal.
-            </p>
-          ) : (
-            <ul className="v2-recent-list">
-              {recentCharges.slice(0, 4).map((charge) => {
-                const badge = chargeBadge(charge);
-                return (
-                  <li key={charge.chargeId} className="v2-recent-row">
-                    <div>
-                      <strong>{charge.customerName}</strong>
-                      <p className="db-muted">
-                        {charge.concept} ·{' '}
-                        {charge.status === 'paid' && charge.paidAt
-                          ? formatInstant(charge.paidAt)
-                          : `Vence ${formatDate(charge.dueDate)}`}
-                      </p>
-                    </div>
-                    <div className="v2-recent-right">
-                      <strong className="tabular">{formatMxnCents(charge.amountCents)}</strong>
-                      <span className={`db-badge ${BADGE_CLASS[badge]}`}>{CHARGE_BADGE_LABELS[badge]}</span>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </article>
-      </aside>
+        </form>
+      )}
+
+      {/* Client Picker & Quick New Client Bottom Sheet */}
+      {sheet !== 'closed' && (
+        <div
+          className="v3-sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={sheet === 'picker' ? 'Seleccionar cliente' : 'Nuevo cliente'}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSheet('closed');
+          }}
+        >
+          <div className="v3-sheet">
+            {sheet === 'picker' ? (
+              <>
+                <div className="v3-sheet-head">
+                  <strong>Clientes</strong>
+                  <button
+                    type="button"
+                    className="v3-close-ico"
+                    aria-label="Cerrar clientes"
+                    onClick={() => setSheet('closed')}
+                  >
+                    <XIcon />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="v3-new-client-row"
+                  onClick={() => {
+                    setClientError(null);
+                    setSheet('new-client');
+                  }}
+                >
+                  <span>+ Nuevo cliente</span>
+                  <span className="v3-chev" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className={`v3-picker-row${payerId === '' ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    setPayerId('');
+                    setSheet('closed');
+                  }}
+                >
+                  <span>Cliente general (sin registrar)</span>
+                  <small>QR o teléfono</small>
+                </button>
+
+                {customers.map((customer) => {
+                  const detail = customerDetails[customer.customerId];
+                  return (
+                    <button
+                      key={customer.customerId}
+                      type="button"
+                      className={`v3-picker-row${payerId === customer.customerId ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        setPayerId(customer.customerId);
+                        onSelectCustomer(customer.customerId);
+                        setSheet('closed');
+                      }}
+                    >
+                      <span>{customer.name}</span>
+                      <small>
+                        {detail?.phone ? `+52 ${formatMxPhone(mxPhoneDigits(detail.phone))}` : 'Sin teléfono'}
+                      </small>
+                    </button>
+                  );
+                })}
+              </>
+            ) : (
+              <form className="db-stack" onSubmit={handleQuickSaveClient} noValidate>
+                <div className="v3-sheet-head">
+                  <strong>Nuevo cliente</strong>
+                  <button
+                    type="button"
+                    className="v3-close-ico"
+                    aria-label="Cerrar"
+                    disabled={savingClient}
+                    onClick={() => setSheet('closed')}
+                  >
+                    <XIcon />
+                  </button>
+                </div>
+
+                <div className="v3-field">
+                  <label htmlFor={`${baseId}-nc-name`}>Nombre completo</label>
+                  <div className="v3-input-box">
+                    <input
+                      id={`${baseId}-nc-name`}
+                      type="text"
+                      autoFocus
+                      placeholder="Ej. Sofía Ramírez"
+                      value={newName}
+                      disabled={savingClient}
+                      onChange={(event) => {
+                        setNewName(event.target.value);
+                        setClientError(null);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="v3-field">
+                  <label htmlFor={`${baseId}-nc-phone`}>Celular (10 dígitos)</label>
+                  <div className="v3-input-box">
+                    <span className="v3-prefix" aria-hidden="true">
+                      +52
+                    </span>
+                    <input
+                      id={`${baseId}-nc-phone`}
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={12}
+                      placeholder="55 1122 3344"
+                      value={formatMxPhone(mxPhoneDigits(newPhone))}
+                      disabled={savingClient}
+                      onChange={(event) => {
+                        setNewPhone(mxPhoneDigits(event.target.value));
+                        setClientError(null);
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="v3-field">
+                  <label htmlFor={`${baseId}-nc-email`}>Correo electrónico (opcional)</label>
+                  <div className="v3-input-box">
+                    <input
+                      id={`${baseId}-nc-email`}
+                      type="email"
+                      inputMode="email"
+                      placeholder="sofia@ejemplo.mx"
+                      value={newEmail}
+                      disabled={savingClient}
+                      onChange={(event) => setNewEmail(event.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {clientError && (
+                  <p role="alert" className="db-error-banner">
+                    {clientError}
+                  </p>
+                )}
+
+                <button type="submit" className="v3-cta-primary" disabled={savingClient}>
+                  {savingClient ? 'Guardando…' : 'Guardar y usar'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

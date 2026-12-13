@@ -148,6 +148,18 @@ export interface PaymentAttemptDto {
   createdAt: string;
 }
 
+export interface PosterQrRequest {
+  vendorId: string;
+  concept?: string;
+}
+
+export interface PosterQrResponse {
+  id: string;
+  qrString: string;
+  qrImage?: string;
+  concept: string;
+}
+
 export interface CreatePaymentIntentRequest {
   onboardingId: string;
   /** When set, the stored client is used and the request phone is ignored. */

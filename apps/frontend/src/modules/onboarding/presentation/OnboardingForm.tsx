@@ -173,10 +173,10 @@ export function OnboardingForm({
     setCreatingStage(0);
     setPhase('creating');
 
-    const t1 = window.setTimeout(() => setCreatingStage(1), 240);
-    const t2 = window.setTimeout(() => setCreatingStage(2), 580);
-    const t3 = window.setTimeout(() => setCreatingStage(3), 900);
-    const minAnimation = new Promise<void>((resolve) => window.setTimeout(resolve, 1080));
+    const t1 = window.setTimeout(() => setCreatingStage(1), 450);
+    const t2 = window.setTimeout(() => setCreatingStage(2), 1050);
+    const t3 = window.setTimeout(() => setCreatingStage(3), 1650);
+    const minAnimation = new Promise<void>((resolve) => window.setTimeout(resolve, 2200));
 
     try {
       const [created] = await Promise.all([gateway.create(input), minAnimation]);
@@ -223,7 +223,7 @@ export function OnboardingForm({
   }
 
   if (phase === 'creating') {
-    const widthPct = creatingStage === 0 ? '18%' : creatingStage === 1 ? '50%' : creatingStage === 2 ? '82%' : '100%';
+    const widthPct = creatingStage === 0 ? '14%' : creatingStage === 1 ? '44%' : creatingStage === 2 ? '76%' : '100%';
     return (
       <div className="flow-stage">
         <section className="flow-shell" aria-busy="true" aria-live="polite">

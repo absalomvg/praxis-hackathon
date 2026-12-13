@@ -66,7 +66,7 @@ export const QUICK_PAYMENT_METHODS: readonly {
 /** Umbral base garantizado sin comisiones por operación en CoDi® Banxico ($8,000 MXN). */
 export const CODI_RECOMMENDED_MAX_CENTS = 800_000;
 
-export type DashboardScreen = 'charge' | 'charges' | 'clients' | 'scheduled' | 'profile';
+export type DashboardScreen = 'charge' | 'charges' | 'clients' | 'scheduled' | 'profile' | 'poster';
 
 export type ScheduleFrequency = 'once' | 'weekly' | 'biweekly' | 'monthly' | 'bimonthly';
 

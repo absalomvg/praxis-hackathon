@@ -60,16 +60,20 @@ import { ActiveChargeView } from './ActiveChargeView';
 import { ChargeActionModal, type ActiveChargeModal } from './ChargeActionModal';
 import { CustomersView } from './CustomersView';
 import {
-  BoltIcon,
+  ArrowsSwapIcon,
   CalendarClockIcon,
   CheckIcon,
-  ListIcon,
+  HomeIcon,
+  LogoutIcon,
+  PrinterIcon,
   UserIcon,
   UsersIcon,
+  XIcon,
 } from './DashboardIcons';
 import { GroupsView } from './GroupsView';
 import { PaymentReceivedView } from './PaymentReceivedView';
 import { PaymentsListView, type ChargeActionKind } from './PaymentsListView';
+import { PosterQrView } from './PosterQrView';
 import { ProfileView } from './ProfileView';
 import { QuickChargeHome } from './QuickChargeHome';
 import { ScheduledChargesView, type SchedulePrefill } from './ScheduledChargesView';
@@ -89,9 +93,15 @@ interface DashboardWorkspaceProps {
   readonly onUpdateProfile?: (patch: UpdateOnboardingProfileRequest) => Promise<void>;
 }
 
-const NAV_TABS: readonly { readonly id: DashboardScreen; readonly label: string }[] = [
-  { id: 'charge', label: 'Cobrar' },
-  { id: 'charges', label: 'Pagos' },
+const MOBILE_NAV_TABS: readonly { readonly id: DashboardScreen; readonly label: string }[] = [
+  { id: 'charge', label: 'Inicio' },
+  { id: 'charges', label: 'Movimientos' },
+  { id: 'clients', label: 'Clientes' },
+];
+
+const DESKTOP_NAV_TABS: readonly { readonly id: DashboardScreen; readonly label: string }[] = [
+  { id: 'charge', label: 'Inicio' },
+  { id: 'charges', label: 'Movimientos' },
   { id: 'clients', label: 'Clientes' },
   { id: 'scheduled', label: 'Programados' },
 ];
@@ -110,6 +120,12 @@ export function DashboardWorkspace({
   onUpdateProfile,
 }: DashboardWorkspaceProps) {
   const [screen, setScreen] = useState<DashboardScreen>('charge');
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [quickChargeLaunch, setQuickChargeLaunch] = useState<{ key: number; step: 'home' | 'amount'; method: 'CODI_QR' | 'CODI_PUSH' }>({
+    key: 0,
+    step: 'home',
+    method: 'CODI_QR',
+  });
   const [clientsSubTab, setClientsSubTab] = useState<'clients' | 'groups'>('clients');
   const [openQuickClientForm, setOpenQuickClientForm] = useState(false);
   const [schedulePrefill, setSchedulePrefill] = useState<SchedulePrefill | null>(null);
@@ -169,6 +185,15 @@ export function DashboardWorkspace({
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setUserMenuOpen(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [userMenuOpen]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search), 250);
@@ -535,13 +560,19 @@ export function DashboardWorkspace({
   }
 
   async function handleCreateCharge(input: NewChargeInput) {
-    if (!input.customerId || input.customerId === 'walkin') {
-      throw new Error('Elige un cliente guardado para generar el cobro.');
-    }
     const result = await payments.createCharge(contractorId, input);
     setHighlightedChargeId(result.charge.chargeId);
     reload();
     return result;
+  }
+
+  async function handleQuickCreateCustomer(input: NewCustomerInput): Promise<CustomerProfileRecord> {
+    const created = await customersDirectory.createCustomer(contractorId, input);
+    const record = clientToProfile(created);
+    setCustomerDetails((prev) => ({ ...prev, [record.customerId]: record }));
+    notify(`Cliente guardado: ${record.name}.`);
+    reload();
+    return record;
   }
 
   async function handleOpenHistory(chargeId: string, toggle = false) {
@@ -824,14 +855,18 @@ export function DashboardWorkspace({
   };
 
   function renderNavIcon(id: DashboardScreen) {
-    if (id === 'charge') return <BoltIcon />;
-    if (id === 'charges') return <ListIcon />;
+    if (id === 'charge') return <HomeIcon />;
+    if (id === 'charges') return <ArrowsSwapIcon />;
     if (id === 'clients') return <UsersIcon />;
     return <CalendarClockIcon />;
   }
 
   function navigateTo(next: DashboardScreen) {
+    setUserMenuOpen(false);
     setScreen(next);
+    if (next === 'charge') {
+      setQuickChargeLaunch((prev) => ({ key: prev.key + 1, step: 'home', method: 'CODI_QR' }));
+    }
     if (next !== 'charge') {
       setActiveCharge(null);
       setPaidCharge(null);
@@ -840,35 +875,31 @@ export function DashboardWorkspace({
 
   const activeChargePhone = activeCharge ? customerDetails[activeCharge.charge.customerId]?.phone : undefined;
   const paidChargePhone = paidCharge ? customerDetails[paidCharge.customerId]?.phone : undefined;
+  const userShortName = profile.name.trim().split(/\s+/).slice(0, 2).join(' ') || displayBrandName;
 
   return (
-    <section className="db-shell v2-shell" aria-labelledby="db-business-title">
-      <h1 className="db-sr-only">Praxis — {displayBrandName}</h1>
+    <section className="db-shell v2-shell v3-shell" aria-labelledby="db-business-title">
+      <h1 id="db-business-title" className="db-sr-only">
+        Praxis — {displayBrandName}
+      </h1>
 
-      <header className="db-header v2-header">
-        <div className="db-brand">
-          <div className="db-avatar" aria-hidden="true">
-            {displayBrandName.charAt(0).toUpperCase()}
-          </div>
-          <div className="db-brand-copy">
-            <div className="db-brand-title-row">
-              <strong id="db-business-title" className="db-brand-name">
-                {displayBrandName}
-              </strong>
-              <span className="db-clabe-pill">
-                {clabeLabel}
-                {codiReady ? ' · CoDi Activa' : ''}
-              </span>
-            </div>
-            <p className="db-brand-sub">
-              {profile.name} · {profile.profession}
-            </p>
-          </div>
-        </div>
+      <header className="db-header v2-header v3-header">
+        {/* App Logo + Name LEFT */}
+        <button
+          type="button"
+          className="v3-app-brand"
+          aria-label="Praxis, ir al inicio"
+          onClick={() => navigateTo('charge')}
+        >
+          <span className="v3-app-logo" aria-hidden="true">
+            P
+          </span>
+          <span className="v3-app-name">Praxis</span>
+        </button>
 
-        {/* Unified Desktop Navigation (no duplicate + Cobrar button!) */}
+        {/* Unified Desktop Navigation */}
         <nav className="v2-desktop-inline-nav" aria-label="Secciones principales">
-          {NAV_TABS.map((tab) => (
+          {DESKTOP_NAV_TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
@@ -882,19 +913,184 @@ export function DashboardWorkspace({
           ))}
         </nav>
 
+        {/* User Avatar + Name + CLABE Menu Button RIGHT */}
         <div className="db-header-actions">
           <button
             type="button"
-            className="db-btn-secondary v2-profile-btn"
-            aria-label="Abrir perfil del negocio"
-            aria-current={screen === 'profile' ? 'page' : undefined}
-            onClick={() => navigateTo('profile')}
+            className="v3-user-menu-btn"
+            aria-haspopup="menu"
+            aria-expanded={userMenuOpen}
+            aria-label="Abrir menú de cuenta"
+            onClick={() => setUserMenuOpen(true)}
           >
-            <UserIcon />
-            <span>Perfil</span>
+            <span className="v3-user-menu-copy">
+              <strong>{userShortName}</strong>
+              <span className={`v3-user-clabe${codiReady ? '' : ' is-pending'}`}>
+                <span className="v3-status-dot" aria-hidden="true" />
+                {codiReady ? `${clabeLabel} ▾` : 'Validando ▾'}
+              </span>
+            </span>
+            <span className="v3-user-avatar" aria-hidden="true">
+              {profile.name.charAt(0).toUpperCase()}
+            </span>
           </button>
         </div>
       </header>
+
+      {/* Top-Right Floating User Menu (flush top-right, covers avatar button, explicit X close) */}
+      {userMenuOpen && (
+        <div
+          className="v3-menu-backdrop"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setUserMenuOpen(false);
+          }}
+        >
+          <div className="v3-user-dropdown" role="menu" aria-label="Menú de usuario">
+            <div className="v3-dropdown-head">
+              <div className="v3-dropdown-identity">
+                <strong>{profile.name}</strong>
+                <span className={`v3-user-clabe${codiReady ? '' : ' is-pending'}`}>
+                  <span className="v3-status-dot" aria-hidden="true" />
+                  CLABE {clabeLabel} · {codiReady ? 'CoDi® Activa' : 'En validación'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="v3-close-ico"
+                aria-label="Cerrar menú"
+                onClick={() => setUserMenuOpen(false)}
+              >
+                <XIcon />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              className="v3-menu-row"
+              role="menuitem"
+              onClick={() => navigateTo('profile')}
+            >
+              <span className="v3-menu-row-left">
+                <span className="v3-menu-row-ico" aria-hidden="true">
+                  <UserIcon />
+                </span>
+                <span>
+                  Perfil
+                  <small>Datos, CLABE y privacidad</small>
+                </span>
+              </span>
+              <span className="v3-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="v3-menu-row"
+              role="menuitem"
+              onClick={() => {
+                setClientsSubTab('clients');
+                navigateTo('clients');
+              }}
+            >
+              <span className="v3-menu-row-left">
+                <span className="v3-menu-row-ico" aria-hidden="true">
+                  <UsersIcon />
+                </span>
+                <span>
+                  Clientes
+                  <small>Directorio y grupos ({customers.customers.length})</small>
+                </span>
+              </span>
+              <span className="v3-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="v3-menu-row"
+              role="menuitem"
+              onClick={() => navigateTo('poster')}
+            >
+              <span className="v3-menu-row-left">
+                <span className="v3-menu-row-ico" aria-hidden="true">
+                  <PrinterIcon />
+                </span>
+                <span>
+                  Imprimir cartel
+                  <small>QR fijo monto abierto (PDF carta)</small>
+                </span>
+              </span>
+              <span className="v3-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="v3-menu-row"
+              role="menuitem"
+              onClick={() => navigateTo('charges')}
+            >
+              <span className="v3-menu-row-left">
+                <span className="v3-menu-row-ico" aria-hidden="true">
+                  <ArrowsSwapIcon />
+                </span>
+                <span>
+                  Movimientos
+                  <small>Balance e historial de cobros</small>
+                </span>
+              </span>
+              <span className="v3-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+
+            <button
+              type="button"
+              className="v3-menu-row"
+              role="menuitem"
+              onClick={() => navigateTo('scheduled')}
+            >
+              <span className="v3-menu-row-left">
+                <span className="v3-menu-row-ico" aria-hidden="true">
+                  <CalendarClockIcon />
+                </span>
+                <span>
+                  Programados
+                  <small>Cobros recurrentes ({schedules.length})</small>
+                </span>
+              </span>
+              <span className="v3-chev" aria-hidden="true">
+                ›
+              </span>
+            </button>
+
+            {onSignOut && (
+              <>
+                <div className="v3-menu-divider" />
+                <button
+                  type="button"
+                  className="v3-menu-row is-danger"
+                  role="menuitem"
+                  onClick={() => {
+                    setUserMenuOpen(false);
+                    onSignOut();
+                  }}
+                >
+                  <span className="v3-menu-row-left">
+                    <span className="v3-menu-row-ico" aria-hidden="true">
+                      <LogoutIcon />
+                    </span>
+                    <span>Cerrar sesión</span>
+                  </span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div role="status" className="db-toast">
@@ -937,37 +1133,41 @@ export function DashboardWorkspace({
 
         {screen === 'charge' && !paidCharge && !activeCharge && (
           <QuickChargeHome
+            key={quickChargeLaunch.key}
             profile={profile}
-            summary={summary}
-            trend={trend}
-            recentCharges={allCharges}
             customers={customers.customers}
             customerDetails={customerDetails}
-            groups={groups}
-            schedules={schedules}
             selectedCustomerId={selectedCustomerId}
             clabeLabel={clabeLabel}
+            initialStep={quickChargeLaunch.step}
+            initialMethod={quickChargeLaunch.method}
             onSelectCustomer={setSelectedCustomerId}
             onCreateCharge={handleCreateCharge}
-            onChargeGroup={handleChargeGroup}
+            onQuickCreateCustomer={handleQuickCreateCustomer}
             onChargeCreated={(result) => setActiveCharge(result)}
             onOpenGroups={() => {
               setClientsSubTab('groups');
               setScreen('clients');
             }}
-            onOpenScheduleNew={(prefill) => {
-              setSchedulePrefill(prefill ?? null);
+            onOpenScheduleNew={() => {
+              setSchedulePrefill(null);
               setScreen('scheduled');
             }}
-            onOpenCharges={(nextFilter = 'all') => {
-              setFilter(nextFilter);
-              setScreen('charges');
-            }}
-            onOpenQuickAddClient={() => {
+            onOpenPoster={() => navigateTo('poster')}
+            onOpenClients={() => {
               setClientsSubTab('clients');
-              setOpenQuickClientForm(true);
-              setScreen('clients');
+              navigateTo('clients');
             }}
+            onOpenProfile={() => navigateTo('profile')}
+          />
+        )}
+
+        {screen === 'poster' && (
+          <PosterQrView
+            profile={profile}
+            clabeLabel={clabeLabel}
+            onGeneratePosterQr={(concept) => payments.createPosterQr(contractorId, concept)}
+            onBack={() => navigateTo('charge')}
             onOpenProfile={() => navigateTo('profile')}
           />
         )}
@@ -975,6 +1175,8 @@ export function DashboardWorkspace({
         {screen === 'charges' && (
           <PaymentsListView
             charges={charges}
+            summary={summary}
+            trend={trend}
             filter={filter}
             filterCounts={filterCounts}
             search={search}
@@ -1036,7 +1238,10 @@ export function DashboardWorkspace({
                 onChargeCustomer={(customerId) => {
                   setSelectedCustomerId(customerId);
                   setOpenQuickClientForm(false);
-                  navigateTo('charge');
+                  setScreen('charge');
+                  setActiveCharge(null);
+                  setPaidCharge(null);
+                  setQuickChargeLaunch((prev) => ({ key: prev.key + 1, step: 'amount', method: 'CODI_PUSH' }));
                 }}
                 onViewCustomerCharges={(customerName) => {
                   setSearch(customerName);
@@ -1110,13 +1315,13 @@ export function DashboardWorkspace({
         )}
       </div>
 
-      {/* Fixed Mobile Bottom Navigation (4 clean tabs) */}
-      <nav className="db-bottom-nav v2-bottom-nav" aria-label="Navegación móvil">
-        {NAV_TABS.map((tab) => (
+      {/* Fixed Mobile Bottom Navigation (3 clean tabs: Inicio · Movimientos · Clientes) */}
+      <nav className="db-bottom-nav v2-bottom-nav v3-bottom-nav" aria-label="Navegación móvil">
+        {MOBILE_NAV_TABS.map((tab) => (
           <button
             key={tab.id}
             type="button"
-            className={`db-bottom-btn${tab.id === 'charge' ? ' is-home' : ''}`}
+            className="db-bottom-btn"
             aria-current={screen === tab.id ? 'page' : undefined}
             onClick={() => navigateTo(tab.id)}
           >
