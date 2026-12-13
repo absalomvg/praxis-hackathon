@@ -43,9 +43,12 @@ func main() {
 		log.Fatal("PORT must be an integer between 1 and 65535")
 	}
 
-	links := paymentsdomain.Links{
-		Success: os.Getenv("PAYMENT_SUCCESS_URL"),
-		Back:    os.Getenv("PAYMENT_BACK_URL"),
+	var links paymentsdomain.Links
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("PEY_ALLOW_PAYMENT_LINKS")), "true") {
+		links = paymentsdomain.Links{
+			Success: os.Getenv("PAYMENT_SUCCESS_URL"),
+			Back:    os.Getenv("PAYMENT_BACK_URL"),
+		}
 	}
 	var banks domain.BankRegistrar = infrastructure.NewUnavailablePey()
 	var collector paymentsdomain.Collector = paymentsinfra.UnavailableCollector{}
@@ -57,8 +60,7 @@ func main() {
 		client := infrastructure.NewPeyClient(peyURL, key)
 		banks = client
 		collector = client
-		if !paymentsdomain.LinksReady(links) {
-			// Warn instead of exiting: CoDi keeps working and PAYMENT_LINK answers 422 until fixed.
+		if strings.EqualFold(strings.TrimSpace(os.Getenv("PEY_ALLOW_PAYMENT_LINKS")), "true") && !paymentsdomain.LinksReady(links) {
 			log.Printf("WARNING: PAYMENT_SUCCESS_URL and PAYMENT_BACK_URL must be HTTPS to create payment links")
 		}
 		if os.Getenv("PEY_WEBHOOK_SECRET") == "" {
@@ -72,6 +74,19 @@ func main() {
 	)
 	for _, warning := range warnings {
 		log.Printf("WARNING: %s", warning)
+	}
+
+	isCloudRun := os.Getenv("K_SERVICE") != ""
+	if isCloudRun {
+		if os.Getenv("DATABASE_URL") == "" && os.Getenv("DATABASE_PATH") == "" {
+			log.Fatal("FATAL: Cloud Run requires DATABASE_URL (Turso) or DATABASE_PATH; refusing in-memory storage")
+		}
+		if (policy.RequireEmailVerification || policy.PINResetRequiresCode) && os.Getenv("SMTP_HOST") == "" {
+			log.Fatal("FATAL: Cloud Run strict auth requires SMTP_HOST; refusing LogMailer in production")
+		}
+		if os.Getenv("PEY_API_KEY") != "" && (policy.ExposeCodes || !policy.PINResetRequiresCode || policy.DemoAccount) {
+			log.Fatal("FATAL: insecure auth policy flags cannot be enabled with live PEY_API_KEY in Cloud Run")
+		}
 	}
 
 	mailer := accdomain.Mailer(accounts.NewLogMailer())
@@ -229,18 +244,22 @@ func main() {
 		log.Printf("Serving SPA static assets from %s", staticDir)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	server := &http.Server{
 		Addr:              net.JoinHostPort(host, port),
 		Handler:           handler,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      0,
 		IdleTimeout:       60 * time.Second,
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	app.StartBankRefresh(ctx, onbRepo, banks)
+	shutdownDone := make(chan struct{})
 	go func() {
+		defer close(shutdownDone)
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -252,4 +271,5 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-shutdownDone
 }

@@ -44,7 +44,7 @@ export function PinInput({
           disabled={disabled}
           onClick={() => setVisible((prev) => !prev)}
         >
-          {visible ? 'Ocultar' : 'Ver'}
+          {visible ? 'Ocultar' : 'Mostrar'}
         </button>
       </div>
       <input

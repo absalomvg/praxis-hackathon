@@ -75,7 +75,17 @@ async function readError(response: Response, fallback: string): Promise<Dashboar
 }
 
 /** Posts the screen's amount and client to POST /api/payments. The bank id stays on the server. */
-export const httpPaymentsGateway: Pick<PaymentsGateway, 'createCharge' | 'sendReminder' | 'requestAttempt'> = {
+export const httpPaymentsGateway: PaymentsGateway = {
+  async findCharge(chargeId, signal): Promise<CreatedChargeResult> {
+    const response = await fetch(`/api/payments/${encodeURIComponent(chargeId)}`, {
+      headers: { Accept: 'application/json' },
+      signal,
+    });
+    if (!response.ok) throw await readError(response, 'No fue posible consultar el cobro.');
+    const intent: PaymentIntentDto = await response.json();
+    return toResult(intent, intent.clientId ?? '', intent.dueDate ?? '');
+  },
+
   async createCharge(contractorId, input: NewChargeInput): Promise<CreatedChargeResult> {
     const body: CreatePaymentIntentRequest = {
       onboardingId: contractorId,

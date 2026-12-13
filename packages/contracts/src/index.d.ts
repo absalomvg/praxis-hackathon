@@ -76,7 +76,7 @@ export interface VendorClientDto {
 }
 
 export type ScheduleFrequencyDto = "once" | "weekly" | "biweekly" | "monthly" | "bimonthly";
-export type ScheduleChannelDto = "PAYMENT_LINK_WA" | "CODI_PUSH" | "PAYMENT_LINK";
+export type ScheduleChannelDto = "CODI_PUSH" | "CODI_QR" | "PAYMENT_LINK_WA" | "PAYMENT_LINK";
 export type ScheduleTargetDto = "client" | "group";
 
 /** Named set of active clients. Charges are still created by POST /api/payments or by running a schedule. */
@@ -441,7 +441,7 @@ export interface DashboardChargeDto {
   customerName: string;
   concept: string;
   amountCents: number;
-  dueDate: string;
+  dueDate: string | null;
   status: ChargeStatus;
   overdue: boolean;
   createdAt: string;

@@ -14,6 +14,18 @@ func (service *Service) ChangesSince(contractorID, lastID string, includeExistin
 	} else if !found {
 		return nil, "", domain.ErrContractorNotFound
 	}
+	if lastID != "" {
+		peek, err := service.sources.Charges.Activity(contractorID, domain.ActivityCursor{}, 1)
+		if err != nil {
+			return nil, "", err
+		}
+		if len(peek) == 0 {
+			return nil, "", nil
+		}
+		if peek[0].ID == lastID {
+			return nil, lastID, nil
+		}
+	}
 	var cursor domain.ActivityCursor
 	var newer []domain.ActivityItem
 	latest := ""

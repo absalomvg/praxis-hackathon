@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import type {
   CustomerRowDto,
   DashboardChargeDto,
@@ -10,6 +10,7 @@ import type {
 import type { CreatedChargeResult, NewChargeInput } from '../application/dashboard-gateway';
 import {
   CHARGE_BADGE_LABELS,
+  CODI_RECOMMENDED_MAX_CENTS,
   CONCEPT_MAX_LENGTH,
   QUICK_AMOUNT_PESOS,
   QUICK_CONCEPTS,
@@ -30,7 +31,6 @@ import {
   ArrowRightIcon,
   BoltIcon,
   CalendarClockIcon,
-  LinkIcon,
   QrCodeIcon,
   ShieldCheckIcon,
   SmartphoneIcon,
@@ -56,18 +56,19 @@ interface QuickChargeHomeProps {
   readonly onOpenScheduleNew: (prefill?: { customerId?: string; groupId?: string; concept?: string; amountPesos?: string }) => void;
   readonly onOpenCharges: (filter?: 'all' | 'pending' | 'overdue') => void;
   readonly onOpenQuickAddClient: () => void;
+  readonly onOpenProfile: () => void;
 }
 
 function TrendChart({ trend }: { readonly trend: DashboardTrendDto | null }) {
   if (!trend || trend.buckets.length === 0) return null;
   const max = Math.max(1, ...trend.buckets.map((bucket) => Math.max(bucket.collectedCents, bucket.issuedCents)));
   return (
-    <section className="v2-trend" aria-label="Cobrado y emitido en el periodo">
+    <section className="v2-trend" aria-label="Cobrado frente a solicitado en el periodo">
       <div className="v2-trend-head">
-        <span className="v2-kpi-eyebrow">COBRADO Y EMITIDO</span>
+        <span className="v2-kpi-eyebrow">COBRADO VS. SOLICITADO</span>
         <span className="v2-trend-legend">
           <span className="v2-trend-key is-collected">Cobrado</span>
-          <span className="v2-trend-key is-issued">Emitido</span>
+          <span className="v2-trend-key is-issued">Solicitado</span>
         </span>
       </div>
       <div className="v2-trend-bars">
@@ -112,11 +113,13 @@ export function QuickChargeHome({
   onOpenScheduleNew,
   onOpenCharges,
   onOpenQuickAddClient,
+  onOpenProfile,
 }: QuickChargeHomeProps) {
   const baseId = useId();
+  const submittingRef = useRef(false);
   const [amount, setAmount] = useState('500');
   const [concept, setConcept] = useState<string>(QUICK_CONCEPTS[0]);
-  const [method, setMethod] = useState<PaymentMethodDto>('CODI_QR');
+  const [method, setMethod] = useState<'CODI_QR' | 'CODI_PUSH'>('CODI_QR');
   const [recipientValue, setRecipientValue] = useState<string>(selectedCustomerId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,9 +158,13 @@ export function QuickChargeHome({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (submittingRef.current || busy) return;
+    if (!profile.business.bankReady) {
+      setError('Tu CLABE aún se está activando para recibir CoDi®. Revisa el estatus en tu Perfil.');
+      return;
+    }
     if (amountCents === null) {
-      setError('Ingresa un monto mayor a $0.00 MXN.');
+      setError('Ingresa un monto mayor a $0.00 MXN y hasta $1,000,000.00 MXN.');
       return;
     }
     if (!concept.trim()) {
@@ -165,6 +172,7 @@ export function QuickChargeHome({
       return;
     }
     if (selectedGroup) {
+      submittingRef.current = true;
       setBusy(true);
       setError(null);
       try {
@@ -179,6 +187,7 @@ export function QuickChargeHome({
       } catch (err) {
         setError(err instanceof Error ? err.message : 'No fue posible generar los cobros del grupo.');
       } finally {
+        submittingRef.current = false;
         setBusy(false);
       }
       return;
@@ -189,10 +198,11 @@ export function QuickChargeHome({
     }
     const detail = customerDetails[selectedCustomer.customerId];
     if (method === 'CODI_PUSH' && !detail?.phone) {
-      setError('Para CoDi Push elige un cliente con teléfono registrado.');
+      setError('Para cobrar por CoDi® al celular elige un cliente con teléfono de 10 dígitos.');
       return;
     }
 
+    submittingRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -210,26 +220,49 @@ export function QuickChargeHome({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No fue posible crear el cobro.');
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   }
 
+  const activeGroupMemberCount = selectedGroup
+    ? selectedGroup.memberIds.filter((id) => customers.some((c) => c.customerId === id)).length
+    : 0;
+  const exceedsCodiThreshold = amountCents !== null && amountCents > CODI_RECOMMENDED_MAX_CENTS;
+
   const ctaLabel = busy
     ? 'Generando cobro…'
     : selectedGroup
-      ? `Cobrar ${displayAmount} a ${selectedGroup.name} (${selectedGroup.memberIds.length})`
+      ? `Cobrar ${displayAmount} a ${selectedGroup.name} (${activeGroupMemberCount})`
       : method === 'CODI_QR'
-        ? `Cobrar ${displayAmount} con QR CoDi`
-        : method === 'CODI_PUSH'
-          ? `Enviar cobro ${displayAmount} por CoDi Push`
-          : `Crear enlace de pago por ${displayAmount}`;
+        ? `Cobrar ${displayAmount} con QR CoDi®`
+        : `Enviar cobro ${displayAmount} por CoDi® al celular`;
 
   const businessTitle = profile.business.name.trim() || profile.name;
+  const bankStatus = profile.business.codiStatus;
+  const bankNotice = !profile.business.bankReady
+    ? bankStatus === 'ERROR'
+      ? 'Banxico rechazó la validación de tu CLABE. Entra a tu Perfil para revisarla y volver a registrarla.'
+      : bankStatus === 'not_registered'
+        ? 'Falta activar tu cuenta CLABE para recibir cobros CoDi®. Entra a tu Perfil para activarla.'
+        : 'Tu CLABE está en validación ante Banxico (puede tomar desde unos minutos hasta 5 días hábiles). En cuanto quede lista podrás cobrar con CoDi®.'
+    : null;
 
   return (
     <div className="v2-home-grid">
-      {/* LEFT / MAIN COLUMN: Quick Charge Terminal */}
+      {/* LEFT / MAIN COLUMN: Quick Charge */}
       <div className="v2-home-primary">
+        {bankNotice && (
+          <div className="v2-bank-banner" role="status">
+            <div>
+              <strong>Activación de CLABE pendiente</strong>
+              <p>{bankNotice}</p>
+            </div>
+            <button type="button" className="db-btn-secondary" onClick={onOpenProfile}>
+              Revisar en Perfil
+            </button>
+          </div>
+        )}
         {/* Compact mobile pulse bar (visible on mobile; desktop uses the right column cards) */}
         <section className="v2-mobile-pulse" aria-label="Resumen rápido del día">
           <button type="button" className="v2-pulse-stat" onClick={() => onOpenCharges('all')}>
@@ -332,12 +365,17 @@ export function QuickChargeHome({
                   </optgroup>
                 )}
                 {groups.length > 0 && (
-                  <optgroup label="Grupos (cobro por lote)">
-                    {groups.map((grp) => (
-                      <option key={grp.groupId} value={`group:${grp.groupId}`}>
-                        Grupo: {grp.name} ({grp.memberIds.length} clientes)
-                      </option>
-                    ))}
+                  <optgroup label="Grupos (varios clientes)">
+                    {groups.map((grp) => {
+                      const activeCount = grp.memberIds.filter((id) =>
+                        customers.some((c) => c.customerId === id),
+                      ).length;
+                      return (
+                        <option key={grp.groupId} value={`group:${grp.groupId}`}>
+                          Grupo: {grp.name} ({activeCount} {activeCount === 1 ? 'cliente' : 'clientes'})
+                        </option>
+                      );
+                    })}
                   </optgroup>
                 )}
               </select>
@@ -373,10 +411,10 @@ export function QuickChargeHome({
             </div>
           </div>
 
-          {/* 3-WAY PEY METHOD SELECTOR */}
+          {/* 2-WAY CODI METHOD SELECTOR (100% sin custodia · pey.mx/legal) */}
           <div className="v2-method-section">
             <span className="v2-method-heading">¿Cómo quieres cobrar?</span>
-            <div className="v2-method-grid" role="group" aria-label="Método de cobro Pey">
+            <div className="v2-method-grid v2-method-grid-2" role="group" aria-label="Método de cobro CoDi">
               <button
                 type="button"
                 className="v2-method-tile"
@@ -387,21 +425,8 @@ export function QuickChargeHome({
                 }}
               >
                 <QrCodeIcon />
-                <strong>QR CoDi</strong>
-                <span>Presencial · 0%</span>
-              </button>
-              <button
-                type="button"
-                className="v2-method-tile"
-                aria-pressed={method === 'PAYMENT_LINK'}
-                onClick={() => {
-                  setMethod('PAYMENT_LINK');
-                  setError(null);
-                }}
-              >
-                <LinkIcon />
-                <strong>Link de pago</strong>
-                <span>WhatsApp / Tarjeta</span>
+                <strong>QR CoDi®</strong>
+                <span>Presencial · 0% comisión</span>
               </button>
               <button
                 type="button"
@@ -413,11 +438,17 @@ export function QuickChargeHome({
                 }}
               >
                 <SmartphoneIcon />
-                <strong>CoDi Push</strong>
-                <span>Directo al celular</span>
+                <strong>CoDi® al celular</strong>
+                <span>Llega a la app bancaria · 0%</span>
               </button>
             </div>
           </div>
+
+          {exceedsCodiThreshold && (
+            <p role="note" className="v2-threshold-notice">
+              Aviso CoDi®: algunos bancos limitan pagos CoDi® a $8,000 MXN por operación o al tope digital (MTU ~ $12,800 MXN) configurado por tu cliente. Si su banco lo rechaza, divide el cobro en parcialidades.
+            </p>
+          )}
 
           {error && (
             <p role="alert" className="db-error-banner">

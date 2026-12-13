@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const activityPollInterval = 2 * time.Second
+const activityPollInterval = 5 * time.Second
 
 // Events serves GET /events: dashboard.activity from the payment event log.
 // Last-Event-ID replays newer items. A comment heartbeat goes out every HeartbeatSeconds.

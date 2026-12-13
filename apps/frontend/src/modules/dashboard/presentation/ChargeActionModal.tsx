@@ -65,10 +65,10 @@ export function ChargeActionModal({
     >
       <div className="db-modal db-stack">
         <div>
-          <h4 id="dashboard-modal-title">{MODAL_TITLES[modal.kind]}</h4>
+          <h3 id="dashboard-modal-title">{MODAL_TITLES[modal.kind]}</h3>
           <p className="db-muted">
             <strong>{modal.charge.customerName}</strong> · {modal.charge.concept} ·{' '}
-            <strong className="tabular">{formatMxnCents(modal.charge.amountCents)}</strong> · v{modal.charge.version}
+            <strong className="tabular">{formatMxnCents(modal.charge.amountCents)}</strong>
           </p>
         </div>
 
@@ -104,16 +104,21 @@ export function ChargeActionModal({
               {modal.charge.paidCents > 0 ? ` · ya abonado ${formatMxnCents(modal.charge.paidCents)}` : ''}
             </p>
             <div className="form-field">
-              <label htmlFor="manual-amount">Abono (MXN)</label>
+              <label htmlFor="manual-amount">Monto recibido (MXN)</label>
               <input
                 id="manual-amount"
                 name="amount"
                 type="number"
+                inputMode="decimal"
                 min="0.01"
                 step="0.01"
                 defaultValue={Math.max(modal.charge.amountCents - modal.charge.paidCents, 0) / 100}
               />
-              {modalErrors.amountCents && <span className="field-error">{modalErrors.amountCents}</span>}
+              {modalErrors.amountCents && (
+                <span role="alert" className="field-error">
+                  {modalErrors.amountCents}
+                </span>
+              )}
             </div>
             <div className="form-field">
               <label htmlFor="manual-method">Método de pago recibido</label>
@@ -147,8 +152,8 @@ export function ChargeActionModal({
               <input id="cancel-reason" name="reason" maxLength={NOTE_MAX_LENGTH} placeholder="Ej. Cambio de fecha con el cliente" />
             </div>
             <div className="db-row-actions">
-              <button type="submit" disabled={busy} className="db-btn-primary">
-                {busy ? 'Cancelando...' : 'Confirmar cancelación'}
+              <button type="submit" disabled={busy} className="db-btn-danger">
+                {busy ? 'Cancelando…' : 'Confirmar cancelación'}
               </button>
               <button type="button" className="db-btn-secondary" onClick={onClose}>
                 Volver
@@ -196,7 +201,7 @@ export function ChargeActionModal({
                   id="edit-due"
                   name="dueDate"
                   type="date"
-                  defaultValue={modal.charge.dueDate}
+                  defaultValue={modal.charge.dueDate ?? ''}
                   disabled={!canEdit(modal.charge, 'dueDate')}
                 />
                 {modalErrors.dueDate && <span className="field-error">{modalErrors.dueDate}</span>}

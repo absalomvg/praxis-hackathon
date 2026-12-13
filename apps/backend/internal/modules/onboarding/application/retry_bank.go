@@ -24,7 +24,12 @@ func NewRetryBankRegistration(
 	return &RetryBankRegistration{repository: repository, banks: banks, clients: clients}
 }
 
-// Retry registra la CLABE en Pey solo si todavía no tiene bankAccountId y devuelve la vista pública.
+type bankStatusLookup interface {
+	Lookup(ctx context.Context, bankAccountID string) ([]byte, error)
+}
+
+// Retry registra la CLABE en Pey si no tiene cuenta o quedó en ERROR, y si ya está
+// registrada pero pendiente consulta su estatus actual en Pey.
 func (act *RetryBankRegistration) Retry(ctx context.Context, id string) (domain.Onboarding, map[string]string, error) {
 	user, found := act.repository.Find(id)
 	if !found {
@@ -41,8 +46,22 @@ func (act *RetryBankRegistration) Retry(ctx context.Context, id string) (domain.
 	if user.CLABE == "" {
 		return domain.Onboarding{}, map[string]string{definitions.FieldCLABE: definitions.MessageRequired}, nil
 	}
-	if !domain.NeedsBankRegistration(user) {
-		return domain.View(user), nil, nil
+	if domain.NeedsBankRegistration(user) || user.CodiStatus == definitions.CodiError {
+		user.BankAccountID = ""
+		return registerCLABEInPey(ctx, act.repository, act.banks, user), nil, nil
 	}
-	return registerCLABEInPey(ctx, act.repository, act.banks, user), nil, nil
+	if user.CodiStatus != definitions.CodiActive {
+		if lookup, ok := act.banks.(bankStatusLookup); ok && user.BankAccountID != "" {
+			if payload, err := lookup.Lookup(ctx, user.BankAccountID); err == nil {
+				if refreshed, ok := domain.DecodeBankAccount(payload); ok && refreshed.Status != user.CodiStatus {
+					if updated, attached := domain.AttachBankAccount(user, refreshed); attached {
+						if saved, saveErr := act.repository.RecordBankAccount(updated); saveErr == nil {
+							user = saved
+						}
+					}
+				}
+			}
+		}
+	}
+	return domain.View(user), nil, nil
 }

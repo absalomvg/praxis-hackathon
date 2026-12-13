@@ -25,7 +25,8 @@ export type Route =
   | { readonly name: 'dashboard'; readonly contractorId: string }
   | { readonly name: 'notFound' };
 
-export function matchRoute(pathname: string): Route {
+export function matchRoute(rawPathname: string): Route {
+  const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') : rawPathname;
   if (pathname === ROUTES.root) return { name: 'root' };
   if (pathname === ROUTES.login) return { name: 'login' };
   if (pathname === ROUTES.signup) return { name: 'signup' };
@@ -33,8 +34,12 @@ export function matchRoute(pathname: string): Route {
   if (pathname === ROUTES.verifyEmail) return { name: 'verifyEmail' };
   if (pathname === ROUTES.onboarding) return { name: 'onboarding' };
   if (pathname.startsWith(ROUTES.dashboardPrefix)) {
-    const contractorId = decodeURIComponent(pathname.slice(ROUTES.dashboardPrefix.length));
-    if (contractorId && !contractorId.includes('/')) return { name: 'dashboard', contractorId };
+    try {
+      const contractorId = decodeURIComponent(pathname.slice(ROUTES.dashboardPrefix.length));
+      if (contractorId && !contractorId.includes('/')) return { name: 'dashboard', contractorId };
+    } catch {
+      return { name: 'notFound' };
+    }
   }
   return { name: 'notFound' };
 }

@@ -25,10 +25,24 @@ export function PaymentReceivedView({
   onViewHistory,
 }: PaymentReceivedViewProps) {
   const businessName = profile.business.name.trim() || profile.name;
+  const method = charge.paymentMethod ?? 'codi';
+  const isCodi = method === 'codi';
   const savingsCents = estimateCommissionSavingsCents(charge.amountCents);
-  const receiptText = `Comprobante de pago · ${businessName}\nMonto: ${formatMxnCents(charge.amountCents)}\nConcepto: ${charge.concept}\nEstatus: PAGADO vía ${PAYMENT_METHOD_LABELS[charge.paymentMethod ?? 'codi']}\nReferencia: ${charge.chargeId}`;
-  const whatsappHref = customerPhone
-    ? `https://wa.me/52${customerPhone}?text=${encodeURIComponent(receiptText)}`
+  const paidDateLabel = charge.paidAt ? formatInstant(charge.paidAt) : 'Justo ahora';
+  const shortRef = charge.chargeId.slice(-8).toUpperCase();
+  const receiptText = [
+    `Comprobante de pago — ${businessName}`,
+    `Cliente: ${charge.customerName}`,
+    `Concepto: ${charge.concept}`,
+    `Monto pagado: ${formatMxnCents(charge.amountCents)} MXN`,
+    `Forma de pago: ${PAYMENT_METHOD_LABELS[method]}`,
+    `Fecha: ${paidDateLabel}`,
+    `Folio: ${shortRef}`,
+    '¡Gracias por tu pago!',
+  ].join('\n');
+  const cleanDigits = customerPhone ? customerPhone.replace(/\D/g, '').slice(-10) : '';
+  const whatsappHref = cleanDigits
+    ? `https://wa.me/52${cleanDigits}?text=${encodeURIComponent(receiptText)}`
     : `https://wa.me/?text=${encodeURIComponent(receiptText)}`;
 
   return (
@@ -39,18 +53,22 @@ export function PaymentReceivedView({
         </div>
         <span className="v2-paid-eyebrow">
           <BoltIcon />
-          <span>Confirmado al instante · CoDi®</span>
+          <span>{isCodi ? 'Confirmado al instante · CoDi®' : `Pago confirmado · ${PAYMENT_METHOD_LABELS[method]}`}</span>
         </span>
         <h2>¡Pago recibido!</h2>
-        <div className="v2-paid-amount tabular">{formatMxnCents(charge.amountCents)}</div>
-        <p className="v2-paid-sub">Liquidado directo en tu CLABE {clabeLabel}</p>
-        <div className="v2-savings-pill">
-          Ahorraste <strong>{formatMxnCents(savingsCents)}</strong> en comisiones (0% CoDi®)
-        </div>
+        <div className="v2-paid-amount tabular">{formatMxnCents(charge.amountCents)} MXN</div>
+        <p className="v2-paid-sub">
+          {isCodi ? `Depositado directo en tu CLABE ${clabeLabel}` : `Registrado en tu negocio ${businessName}`}
+        </p>
+        {isCodi && (
+          <div className="v2-savings-pill">
+            Ahorraste <strong>{formatMxnCents(savingsCents)}</strong> en comisiones (0% CoDi®)
+          </div>
+        )}
       </article>
 
       <article className="db-card v2-receipt-card">
-        <h3>Detalle del movimiento</h3>
+        <h3>Comprobante del pago</h3>
         <dl className="v2-receipt-list">
           <div>
             <dt>Concepto</dt>
@@ -61,16 +79,16 @@ export function PaymentReceivedView({
             <dd>{charge.customerName}</dd>
           </div>
           <div>
-            <dt>Método</dt>
-            <dd>{PAYMENT_METHOD_LABELS[charge.paymentMethod ?? 'codi']} · Banxico</dd>
+            <dt>Forma de pago</dt>
+            <dd>{isCodi ? `${PAYMENT_METHOD_LABELS[method]} · Banxico` : PAYMENT_METHOD_LABELS[method]}</dd>
           </div>
           <div>
-            <dt>Referencia</dt>
-            <dd className="tabular">{charge.chargeId}</dd>
+            <dt>Folio</dt>
+            <dd className="tabular">{shortRef}</dd>
           </div>
           <div>
             <dt>Fecha y hora</dt>
-            <dd>{charge.paidAt ? formatInstant(charge.paidAt) : 'Justo ahora'}</dd>
+            <dd>{paidDateLabel}</dd>
           </div>
         </dl>
       </article>
@@ -81,7 +99,7 @@ export function PaymentReceivedView({
           <span>Hacer otro cobro rápido</span>
         </button>
         <div className="v2-paid-secondary-row">
-          <a className="db-btn-secondary" href={whatsappHref} target="_blank" rel="noreferrer">
+          <a className="db-btn-secondary" href={whatsappHref} target="_blank" rel="noopener noreferrer">
             <ShareIcon />
             <span>Enviar comprobante</span>
           </a>

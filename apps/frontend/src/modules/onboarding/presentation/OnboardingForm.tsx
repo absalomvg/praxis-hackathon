@@ -72,7 +72,7 @@ const STEPS: readonly StepMeta[] = [
         inputMode: 'numeric',
         maxLength: 22,
         placeholder: '18 dígitos de tu cuenta bancaria',
-        hint: 'Obligatoria. El dinero llega directo a esta cuenta; nosotros nunca lo tocamos.',
+        hint: 'Son 18 dígitos (están en la app de tu banco o estado de cuenta; no es tu número de tarjeta). El dinero cae directo aquí.',
       },
     ],
   },
@@ -132,11 +132,11 @@ const STEPS: readonly StepMeta[] = [
         autoComplete: 'tel-national',
         mask: 'mxPhone',
         placeholder: '55 1234 5678',
-        hint: '10 dígitos. Le enviaremos el cobro por WhatsApp.',
+        hint: '10 dígitos. Te servirá para mandarle cobros CoDi® al celular o recordatorios cuando tú decidas.',
       },
       {
         name: 'client.email',
-        label: 'Email de tu cliente',
+        label: 'Correo electrónico de tu cliente',
         type: 'email',
         inputMode: 'email',
         placeholder: 'Ej. carlos@empresa.mx',
@@ -450,7 +450,7 @@ export function OnboardingForm({
         <div className="ob-welcome">
           <div className="ob-eyebrow">
             <FeatureIcon kind="shield" />
-            <span>Registro fintech · Liquidación directa a tu CLABE</span>
+            <span>Activación rápida · Tu dinero cae directo a tu banco</span>
           </div>
 
           <header className="ob-welcome-head">

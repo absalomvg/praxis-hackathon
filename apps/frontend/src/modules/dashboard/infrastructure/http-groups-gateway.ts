@@ -114,8 +114,8 @@ async function sendJSON(url: string, method: string, body: unknown): Promise<Res
 
 /** Groups live in the groups module. Charging a group still calls POST /api/payments. */
 export const httpGroupsGateway: GroupsGateway = {
-  async list(contractorId) {
-    const response = await fetch(collection(contractorId, 'groups'), { headers: { Accept: 'application/json' } });
+  async list(contractorId, signal) {
+    const response = await fetch(collection(contractorId, 'groups'), { headers: { Accept: 'application/json' }, signal });
     return readGroups(response);
   },
   async create(contractorId, input) {
@@ -136,8 +136,8 @@ export const httpGroupsGateway: GroupsGateway = {
 
 /** A schedule record is born here. POST .../run creates the charges in payments. */
 export const httpSchedulesGateway: SchedulesGateway = {
-  async list(contractorId) {
-    const response = await fetch(collection(contractorId, 'schedules'), { headers: { Accept: 'application/json' } });
+  async list(contractorId, signal) {
+    const response = await fetch(collection(contractorId, 'schedules'), { headers: { Accept: 'application/json' }, signal });
     return readSchedules(response);
   },
   async create(contractorId, input) {

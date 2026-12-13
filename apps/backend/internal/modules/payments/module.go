@@ -97,9 +97,12 @@ type Module struct {
 	create          *application.CreatePayment
 }
 
+// BankAccountUpdater procesa notificaciones bank.account.updated de Pey.
+type BankAccountUpdater = presentation.BankAccountUpdater
+
 // Register publica crear, listar y leer cobros, recordar (POST .../remind), pedir otro intento
 // en Pey (POST .../attempts) y el webhook de Pey, y devuelve la lectura y los comandos públicos.
-func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links, webhooks domain.WebhookPolicy, now func() time.Time, guard access.Guard) Module {
+func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.VendorSource, clients domain.ClientDirectory, collector domain.Collector, links domain.Links, webhooks domain.WebhookPolicy, now func() time.Time, guard access.Guard, onBankUpdated ...BankAccountUpdater) Module {
 	create := application.NewCreatePayment(repository, vendors, clients, collector, links, now)
 	handler := presentation.New(create)
 	read := application.NewReadPayment(repository, now)
@@ -110,7 +113,7 @@ func Register(mux *http.ServeMux, repository domain.Repository, vendors domain.V
 	mux.HandleFunc("GET /api/payments/{paymentId}", guard.Session(presentation.Find(read)))
 	mux.HandleFunc("POST /api/payments/{paymentId}/remind", guard.Session(presentation.Remind(actions)))
 	mux.HandleFunc("POST /api/payments/{paymentId}/attempts", guard.Session(presentation.NewAttempt(application.NewRequestAttempt(repository, vendors, collector, links, now))))
-	mux.HandleFunc("POST /api/webhooks/pey", presentation.PeyWebhook(repository, webhooks, now))
+	mux.HandleFunc("POST /api/webhooks/pey", presentation.PeyWebhook(repository, webhooks, now, onBankUpdated...))
 	return Module{
 		Ledger:          ledger{read: application.NewLedger(repository)},
 		Commands:        commands{actions: actions},

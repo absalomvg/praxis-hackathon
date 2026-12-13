@@ -140,7 +140,7 @@ func TestInactiveAccountAndUnknownClient(t *testing.T) {
 	mux := mount(repository, vendors, readyClients(), collector, domain.Links{Success: "https://example.com/ok", Back: "https://example.com/back"})
 
 	response := postPayment(mux, validBody("CODI_QR"))
-	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "La cuenta todavía no puede recibir CoDi.") {
+	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), domain.AccountMessage()) {
 		t.Fatalf("inactive: %d %s", response.Code, response.Body)
 	}
 	unknown := validBody("CODI_QR")

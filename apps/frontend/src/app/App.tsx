@@ -105,7 +105,7 @@ export function App() {
     navigate(dashboardPath(contractorId));
   }
 
-  async function handleSignOut() {
+  const handleSignOut = useCallback(async () => {
     try {
       await authGateway.logOut();
     } catch {
@@ -113,7 +113,7 @@ export function App() {
     }
     setAuth({ status: 'anonymous' });
     navigate(ROUTES.login);
-  }
+  }, []);
 
   async function handleDeleteAccount() {
     await authGateway.deleteAccount();
@@ -121,7 +121,7 @@ export function App() {
     navigate(ROUTES.login);
   }
 
-  async function handleOnboardingOrDashboardAuthFailure() {
+  const handleOnboardingOrDashboardAuthFailure = useCallback(async () => {
     try {
       const account = await authGateway.session();
       if (!account) {
@@ -143,7 +143,11 @@ export function App() {
     } catch {
       await handleSignOut();
     }
-  }
+  }, [config.emailVerificationRequired, handleSignOut, route.name]);
+
+  const handleDashboardNotFound = useCallback(() => {
+    void handleOnboardingOrDashboardAuthFailure();
+  }, [handleOnboardingOrDashboardAuthFailure]);
 
   if (auth.status === 'loading') {
     return (
@@ -215,7 +219,7 @@ export function App() {
         <main>
           <div className="app-onboarding-topbar">
             <div>
-              <h1>Plataforma de contratistas</h1>
+              <h1>Praxis</h1>
               <p className="app-account-meta">Sesión iniciada como {auth.account.email}</p>
             </div>
             <div className="app-topbar-actions">
@@ -251,7 +255,7 @@ export function App() {
           <DashboardWorkspace
             key={route.contractorId}
             contractorId={route.contractorId}
-            onNotFound={() => void handleOnboardingOrDashboardAuthFailure()}
+            onNotFound={handleDashboardNotFound}
             onSignOut={() => void handleSignOut()}
             onDeleteAccount={handleDeleteAccount}
             onRetryBank={async () => {

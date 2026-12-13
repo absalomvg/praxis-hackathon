@@ -14,6 +14,9 @@ func (service *Service) Activity(contractorID string, after domain.ActivityCurso
 	if err != nil {
 		return ActivityPage{}, err
 	}
+	if len(events) == 0 {
+		return ActivityPage{}, nil
+	}
 	page := ActivityPage{}
 	if len(events) > limit {
 		events = events[:limit]

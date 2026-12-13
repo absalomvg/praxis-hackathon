@@ -53,6 +53,8 @@ export function GroupsView({
   const [frequency, setFrequency] = useState<ScheduleFrequency>('monthly');
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [chargingGroupId, setChargingGroupId] = useState<string | null>(null);
 
   function openNew() {
@@ -87,6 +89,7 @@ export function GroupsView({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const amountCents = pesosToCents(unitAmount);
     if (!name.trim()) {
       setError('Escribe un nombre para el grupo (ej. Clase Pilates Martes).');
@@ -112,6 +115,8 @@ export function GroupsView({
       memberIds,
       defaultFrequency: frequency,
     };
+    setSaving(true);
+    setError(null);
     try {
       if (editingId) await onUpdateGroup(editingId, payload);
       else await onCreateGroup(payload);
@@ -119,13 +124,19 @@ export function GroupsView({
       setEditingId(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'No fue posible guardar el grupo.');
+    } finally {
+      setSaving(false);
     }
   }
 
   async function handleRunGroupCharge(group: ClientGroup) {
+    if (chargingGroupId) return;
+    setListError(null);
     setChargingGroupId(group.groupId);
     try {
-      await onChargeGroup(group, 'PAYMENT_LINK');
+      await onChargeGroup(group, 'CODI_PUSH');
+    } catch (caught) {
+      setListError(caught instanceof Error ? caught.message : 'No fue posible generar los cobros del grupo.');
     } finally {
       setChargingGroupId(null);
     }
@@ -137,7 +148,7 @@ export function GroupsView({
         <div>
           <h2>Grupos de cobro</h2>
           <p className="db-muted">
-            Agrupa clientes con la misma tarifa (clases, condominios, igualas) y cóbrales en lote con 1 toque.
+            Agrupa clientes con la misma cuota (clases, mantenimientos, mensualidades) y créales sus cobros CoDi® con un toque.
           </p>
         </div>
         <button
@@ -149,6 +160,12 @@ export function GroupsView({
           <span>{formOpen ? 'Cerrar' : 'Crear grupo'}</span>
         </button>
       </div>
+
+      {listError && (
+        <p role="alert" className="db-error-banner">
+          {listError}
+        </p>
+      )}
 
       {formOpen && (
         <form className="db-card db-stack" onSubmit={handleSubmit} noValidate aria-label="Formulario de grupo">
@@ -250,11 +267,11 @@ export function GroupsView({
           )}
 
           <div className="db-row-actions">
-            <button type="submit" className="db-btn-accent">
+            <button type="submit" className="db-btn-accent" disabled={saving}>
               <UsersIcon />
-              <span>{editingId ? 'Guardar cambios' : 'Guardar grupo'}</span>
+              <span>{saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Guardar grupo'}</span>
             </button>
-            <button type="button" className="db-btn-secondary" onClick={() => setFormOpen(false)}>
+            <button type="button" className="db-btn-secondary" disabled={saving} onClick={() => setFormOpen(false)}>
               Cancelar
             </button>
           </div>
@@ -300,14 +317,16 @@ export function GroupsView({
                 <div className="v2-group-stats">
                   <div>
                     <span>Integrantes</span>
-                    <strong className="tabular">{memberCount} clientes</strong>
+                    <strong className="tabular">
+                      {memberCount} {memberCount === 1 ? 'cliente' : 'clientes'}
+                    </strong>
                   </div>
                   <div>
                     <span>Cuota c/u</span>
                     <strong className="tabular">{formatMxnCents(group.unitAmountCents)}</strong>
                   </div>
                   <div>
-                    <span>Total lote</span>
+                    <span>Total del grupo</span>
                     <strong className="tabular v2-ok-text">{formatMxnCents(totalCents)}</strong>
                   </div>
                 </div>
@@ -320,7 +339,7 @@ export function GroupsView({
                     onClick={() => void handleRunGroupCharge(group)}
                   >
                     <BoltIcon />
-                    <span>{busy ? 'Generando…' : 'Cobrar al grupo'}</span>
+                    <span>{busy ? 'Generando…' : 'Cobrar con CoDi®'}</span>
                   </button>
                   <button type="button" className="db-btn-secondary" onClick={() => onScheduleGroup(group)}>
                     <CalendarClockIcon />
@@ -338,7 +357,15 @@ export function GroupsView({
                     type="button"
                     className="db-btn-ghost v2-danger-text"
                     aria-label={`Eliminar grupo ${group.name}`}
-                    onClick={() => onDeleteGroup(group.groupId)}
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `¿Eliminar el grupo "${group.name}"? También se eliminarán los cobros programados ligados a este grupo.`,
+                        )
+                      ) {
+                        void onDeleteGroup(group.groupId);
+                      }
+                    }}
                   >
                     <TrashIcon />
                   </button>

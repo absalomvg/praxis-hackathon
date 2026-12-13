@@ -26,11 +26,11 @@ const (
 	MessageAmount          = "Ingresa un monto mayor a $0.00 y hasta $1,000,000.00."
 	MessageMembers         = "Selecciona al menos un cliente activo."
 	MessageMember          = "Ese cliente no está activo."
-	MessageFrequency       = "Usa weekly, biweekly, monthly, bimonthly o once."
+	MessageFrequency       = "Elige una frecuencia válida (único, semanal, quincenal, mensual o bimestral)."
 	MessageDate            = "Usa el formato AAAA-MM-DD."
 	MessageRunTime         = "Usa una hora HH:MM."
-	MessageChannel         = "Usa PAYMENT_LINK_WA, CODI_PUSH o PAYMENT_LINK."
-	MessageTargetType      = "Usa client o group."
+	MessageChannel         = "Elige un medio de cobro válido (CoDi® al celular o QR CoDi®)."
+	MessageTargetType      = "Elige si el cobro es para un cliente o un grupo."
 	MessageGroupMissing    = "No se encontró el grupo."
 	MessageScheduleMissing = "No se encontró el cobro programado."
 	MessageVendorMissing   = "No se encontró el vendedor."
@@ -40,7 +40,7 @@ const (
 	MessageReview          = "Revisa los campos del formulario."
 	MessageSave            = "No fue posible guardar el grupo."
 	MessageRun             = "No fue posible generar los cobros."
-	MessagePey             = "No fue posible crear el cobro en Pey."
+	MessagePey             = "No pudimos generar el cobro en este momento. Intenta de nuevo."
 	MessageJSON            = "El JSON es inválido o contiene campos desconocidos."
 	MessageOneObject       = "Envía un único objeto JSON."
 	MessageContentType     = "Usa Content-Type application/json."
@@ -59,10 +59,12 @@ const (
 
 	ChannelLinkWhatsApp = "PAYMENT_LINK_WA"
 	ChannelCodiPush     = "CODI_PUSH"
+	ChannelCodiQR       = "CODI_QR"
 	ChannelPaymentLink  = "PAYMENT_LINK"
 
 	ChargeMethodLink = "PAYMENT_LINK"
 	ChargeMethodPush = "CODI_PUSH"
+	ChargeMethodQR   = "CODI_QR"
 
 	MaxNameRunes        = 255
 	MaxDescriptionRunes = 255

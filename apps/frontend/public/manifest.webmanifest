@@ -1,0 +1,20 @@
+{
+  "name": "Praxis — Cobra rápido con CoDi®",
+  "short_name": "Praxis",
+  "description": "Cobra a tus clientes con QR CoDi® o CoDi® al celular directo a tu CLABE y sin comisiones.",
+  "lang": "es-MX",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f8f9",
+  "theme_color": "#0f172a",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -57,6 +57,21 @@ func TestWrapStaticRoutesAPIAndSPA(t *testing.T) {
 		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
 			t.Fatalf("expected no-cache on index.html, got %q", got)
 		}
+		if got := rec.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Fatalf("expected X-Frame-Options DENY on index.html, got %q", got)
+		}
+		if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "frame-ancestors 'none'") {
+			t.Fatalf("expected CSP on index.html, got %q", got)
+		}
+	})
+
+	t.Run("missing static asset extension returns 404 instead of index.html", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/missing.ico", nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 for missing static asset, got %d", rec.Code)
+		}
 	})
 
 	t.Run("non-GET method on non-API path returns 405", func(t *testing.T) {

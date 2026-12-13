@@ -62,7 +62,7 @@ func (l *LogIn) Open(input domain.LogInInput) (domain.Account, string, map[strin
 	if err != nil {
 		return domain.Account{}, "", nil, err
 	}
-	if !found {
+	if !found || (account.IsDemo && !l.policy.DemoAccount) {
 		l.hasher.Verify(input.PIN, l.dummyHash)
 		return domain.Account{}, "", nil, domain.ErrInvalidCredential
 	}

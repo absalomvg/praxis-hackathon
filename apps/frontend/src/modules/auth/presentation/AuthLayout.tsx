@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react';
 
 const HIGHLIGHTS = [
-  'Cobro rápido con QR CoDi®, Link de pago y CoDi Push sin comisiones ocultas',
-  'Cada pago llega directo a tu CLABE bancaria vía Banxico (sin custodia)',
-  'Clientes, grupos y cobros programados en un solo lugar',
+  'Cobra con QR CoDi® en persona o CoDi® directo al celular de tu cliente',
+  'Cada pago llega directo a tu CLABE bancaria vía Banxico con 0% comisión',
+  'Clientes, grupos y cobros recurrentes en un solo lugar',
 ] as const;
 
 export function AuthLayout({ children }: { readonly children: ReactNode }) {
@@ -20,7 +20,7 @@ export function AuthLayout({ children }: { readonly children: ReactNode }) {
               <span className="auth-brand-tag">Cobros rápidos con CoDi®</span>
             </div>
           </div>
-          <p className="auth-brand-headline">Cobra tu trabajo en segundos, 0% comisión y directo a tu banco.</p>
+          <p className="auth-brand-headline">Cobra tu trabajo en segundos: 0% comisión con CoDi® y directo a tu banco.</p>
         </div>
 
         <ul className="auth-highlight-list">
@@ -37,7 +37,7 @@ export function AuthLayout({ children }: { readonly children: ReactNode }) {
         </ul>
 
         <p className="auth-brand-footnote">
-          Praxis integra el API de pey® y nunca custodia tus fondos. Tus datos se protegen conforme a la LFPDPPP.
+          El dinero pasa directo de banco a banco vía pey® y Banxico; Praxis nunca retiene tus pagos y protege tus datos.
         </p>
       </aside>
 
@@ -49,7 +49,7 @@ export function AuthLayout({ children }: { readonly children: ReactNode }) {
         {children}
         <footer className="auth-legal-footer">
           <button type="button" className="auth-link-btn" onClick={() => setPrivacyOpen((open) => !open)}>
-            {privacyOpen ? 'Ocultar Aviso de Privacidad' : 'Aviso de Privacidad (LFPDPPP) · Sin custodia de fondos'}
+            {privacyOpen ? 'Ocultar Aviso de Privacidad' : 'Aviso de Privacidad · Tu dinero va directo a tu banco'}
           </button>
           {privacyOpen && (
             <div className="auth-privacy-box" role="region" aria-label="Resumen de Aviso de Privacidad">

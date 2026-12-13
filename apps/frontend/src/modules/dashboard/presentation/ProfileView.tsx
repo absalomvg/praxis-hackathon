@@ -16,9 +16,10 @@ import { CheckIcon, ShieldCheckIcon } from './DashboardIcons';
 import { PrivacyNoticeModal } from './PrivacyNoticeModal';
 
 const CODI_STATUS_LABELS: Record<string, { label: string; tone: 'is-paid' | 'is-pending' | 'is-overdue' }> = {
-  ACTIVE: { label: 'CoDi Activa', tone: 'is-paid' },
+  ACTIVE: { label: 'CoDi® activo', tone: 'is-paid' },
   PROCESSING: { label: 'Validando en Banxico', tone: 'is-pending' },
   PENDING: { label: 'Activación pendiente', tone: 'is-pending' },
+  not_registered: { label: 'CLABE por activar', tone: 'is-pending' },
   ERROR: { label: 'Revisar CLABE', tone: 'is-overdue' },
 };
 
@@ -268,10 +269,10 @@ export function ProfileView({
 
       {confirmDelete && onDeleteAccount && (
         <article className="db-card db-stack" aria-label="Confirmar eliminación de la cuenta">
-          <h3>Eliminar cuenta</h3>
+          <h3>Eliminar cuenta permanentemente</h3>
           <p className="db-muted">
-            Esto borra tus cobros, tus clientes, el alta del negocio y el acceso a Praxis. Pey conserva la CLABE.
-            No se puede deshacer.
+            Se borrarán tu cuenta, tu historial de cobros y tus clientes en Praxis. Esta acción no se puede deshacer.
+            El registro bancario asociado a tu CLABE se mantiene en el procesador de pagos (pey®) por cumplimiento operativo.
           </p>
           {deleteError && (
             <p role="alert" className="db-error-banner">
@@ -279,7 +280,7 @@ export function ProfileView({
             </p>
           )}
           <div className="db-row-actions">
-            <button type="button" className="db-btn-accent" disabled={deleting} onClick={() => void handleConfirmDelete()}>
+            <button type="button" className="db-btn-danger" disabled={deleting} onClick={() => void handleConfirmDelete()}>
               {deleting ? 'Eliminando…' : 'Confirmar eliminación'}
             </button>
             <button
@@ -301,7 +302,7 @@ export function ProfileView({
         <div className="v2-bank-hero-top">
           <span className="v2-next-eyebrow">CUENTA DE DEPÓSITO DIRECTO</span>
           <span className={`db-badge ${codiMeta.tone}`}>
-            <CheckIcon />
+            {profile.business.bankReady && <CheckIcon />}
             <span>{codiMeta.label}</span>
           </span>
         </div>
@@ -309,8 +310,10 @@ export function ProfileView({
           CLABE {profile.business.clabeLast4 ? `•••• •••• •••• ${profile.business.clabeLast4}` : 'sin capturar'}
         </strong>
         <p>
-          Los cobros CoDi® y enlaces de pago se liquidan directamente entre bancos vía Pey / Banxico. Praxis nunca
-          custodia tu dinero.
+          Todos tus cobros CoDi® (QR CoDi® y CoDi® al celular) se depositan directo de banco a banco vía Banxico, con
+          0% comisión y sin custodia de fondos.
+          {!profile.business.bankReady &&
+            ' La validación inicial de tu CLABE ante Banxico puede tardar desde unos minutos hasta 5 días hábiles.'}
         </p>
         {profile.business.clabeLast4 && !profile.business.bankReady && onRetryBank && (
           <div className="db-stack">
@@ -320,7 +323,11 @@ export function ProfileView({
               </p>
             )}
             <button type="button" className="db-btn-secondary" disabled={retryingBank} onClick={() => void handleRetryBank()}>
-              {retryingBank ? 'Registrando…' : 'Reintentar registro'}
+              {retryingBank
+                ? 'Verificando…'
+                : profile.business.codiStatus === 'ERROR' || profile.business.codiStatus === 'not_registered'
+                  ? 'Reintentar activación'
+                  : 'Verificar estatus en Banxico'}
             </button>
           </div>
         )}
@@ -330,7 +337,9 @@ export function ProfileView({
         <div className="db-company-box" role="status">
           <div className="db-section-header">
             <div>
-              <p className="db-company-box-title">Datos de negocio y cobro pendientes</p>
+              <p className="db-company-box-title">
+                {profile.business.clabeLast4 ? 'Completa tu perfil cuando gustes (opcional)' : 'Agrega tu CLABE para empezar a cobrar'}
+              </p>
               <p className="db-muted">
                 Omitiste algunos datos opcionales en el alta ({pendingLabels.join(', ')}). Puedes agregarlos cuando los tengas.
               </p>
@@ -445,6 +454,7 @@ export function ProfileView({
                 {activitySelect === OTHER_BUSINESS_ACTIVITY && (
                   <input
                     name="businessActivityOther"
+                    aria-label="Escribe el giro del negocio"
                     placeholder="Escribe el giro del negocio"
                     value={activityOther}
                     disabled={saving}
@@ -596,7 +606,7 @@ export function ProfileView({
               </strong>
             </div>
             <div className="db-profile-item">
-              <span>Estado del onboarding</span>
+              <span>Estado de tu perfil</span>
               <strong>
                 {profile.onboarding.status === 'complete'
                   ? 'Completo'

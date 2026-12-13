@@ -53,20 +53,18 @@ export const QUICK_PAYMENT_METHODS: readonly {
 }[] = [
   {
     id: 'CODI_QR',
-    title: 'QR CoDi',
-    description: 'Cobra al instante en persona sin comisiones.',
-  },
-  {
-    id: 'PAYMENT_LINK',
-    title: 'Enlace de pago',
-    description: 'Envía por WhatsApp, correo o copia la liga directa.',
+    title: 'QR CoDi®',
+    description: 'Cobra en persona al instante con 0% comisión.',
   },
   {
     id: 'CODI_PUSH',
-    title: 'CoDi al teléfono',
-    description: 'Envía el cobro directo al teléfono del cliente.',
+    title: 'CoDi® al celular',
+    description: 'Envía el cobro directo a la app bancaria del cliente.',
   },
 ];
+
+/** Umbral base garantizado sin comisiones por operación en CoDi® Banxico ($8,000 MXN). */
+export const CODI_RECOMMENDED_MAX_CENTS = 800_000;
 
 export type DashboardScreen = 'charge' | 'charges' | 'clients' | 'scheduled' | 'profile';
 
@@ -80,12 +78,21 @@ export const SCHEDULE_FREQUENCY_LABELS: Record<ScheduleFrequency, string> = {
   bimonthly: 'Bimestral',
 };
 
-export type ScheduleDeliveryChannel = 'PAYMENT_LINK_WA' | 'CODI_PUSH' | 'PAYMENT_LINK';
+export type ScheduleDeliveryChannel = 'CODI_PUSH' | 'CODI_QR' | 'PAYMENT_LINK_WA' | 'PAYMENT_LINK';
+
+export const ACTIVE_SCHEDULE_CHANNELS: readonly {
+  readonly id: 'CODI_PUSH' | 'CODI_QR';
+  readonly label: string;
+}[] = [
+  { id: 'CODI_PUSH', label: 'CoDi® al celular' },
+  { id: 'CODI_QR', label: 'QR CoDi®' },
+];
 
 export const SCHEDULE_CHANNEL_LABELS: Record<ScheduleDeliveryChannel, string> = {
-  PAYMENT_LINK_WA: 'Link + WhatsApp',
-  CODI_PUSH: 'CoDi Push',
-  PAYMENT_LINK: 'Link de pago',
+  CODI_PUSH: 'CoDi® al celular',
+  CODI_QR: 'QR CoDi®',
+  PAYMENT_LINK_WA: 'CoDi® al celular',
+  PAYMENT_LINK: 'QR CoDi®',
 };
 
 export interface ClientGroup {
@@ -398,22 +405,27 @@ export function pesosToCents(value: string): number | null {
   return cents >= AMOUNT_MIN_CENTS && cents <= AMOUNT_MAX_CENTS ? cents : null;
 }
 
-/** Formats a contract date (YYYY-MM-DD) without shifting it across timezones. */
-export function formatDate(date: string): string {
-  const [year, month, day] = date.split('-').map(Number);
-  return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(
-    new Date(Date.UTC(year!, month! - 1, day!)),
-  );
+/** Formats a contract date (YYYY-MM-DD) safely without shifting across timezones. */
+export function formatDate(date: string | null | undefined): string {
+  if (!date) return 'Sin vencimiento';
+  const parts = date.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 'Sin vencimiento';
+  const [year, month, day] = parts;
+  const parsed = new Date(Date.UTC(year!, month! - 1, day!));
+  if (Number.isNaN(parsed.getTime())) return 'Sin vencimiento';
+  return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', timeZone: 'UTC' }).format(parsed);
 }
 
 export function formatInstant(instant: string): string {
+  const parsed = new Date(instant);
+  if (Number.isNaN(parsed.getTime())) return '';
   return new Intl.DateTimeFormat('es-MX', {
     day: '2-digit',
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
     timeZone: DASHBOARD_TIMEZONE,
-  }).format(new Date(instant));
+  }).format(parsed);
 }
 
 /** Today as YYYY-MM-DD in the contract timezone. */

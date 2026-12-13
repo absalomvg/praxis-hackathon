@@ -22,7 +22,7 @@ func WrapStatic(api http.Handler, dir string) http.Handler {
 // WrapStaticFS is the fs.FS variant of WrapStatic for deterministic testing.
 func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 	fileServer := http.FileServerFS(fsys)
-	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+	return WrapSecurity(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.URL.Path == "/api" || strings.HasPrefix(request.URL.Path, "/api/") {
 			api.ServeHTTP(writer, request)
 			return
@@ -41,6 +41,10 @@ func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 				fileServer.ServeHTTP(writer, request)
 				return
 			}
+			if isMissingStaticAsset(cleaned) {
+				http.NotFound(writer, request)
+				return
+			}
 		}
 
 		indexBytes, err := fs.ReadFile(fsys, "index.html")
@@ -51,5 +55,15 @@ func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 		writer.Header().Set("Content-Type", "text/html; charset=utf-8")
 		writer.Header().Set("Cache-Control", "no-cache")
 		http.ServeContent(writer, request, "index.html", time.Time{}, bytes.NewReader(indexBytes))
-	})
+	}))
+}
+
+func isMissingStaticAsset(cleaned string) bool {
+	ext := strings.ToLower(path.Ext(cleaned))
+	switch ext {
+	case ".ico", ".png", ".jpg", ".jpeg", ".svg", ".webp", ".js", ".css", ".map", ".json", ".webmanifest", ".woff2", ".woff":
+		return true
+	default:
+		return false
+	}
 }

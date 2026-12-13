@@ -11,7 +11,6 @@ import type {
   DashboardTrendDto,
   VendorClientDto,
   ManualPaymentMethod,
-  PaymentIntentDto,
   UpdateDashboardChargeRequest,
   PaymentMethodDto,
   UpdateOnboardingProfileRequest,
@@ -148,31 +147,50 @@ export function DashboardWorkspace({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [highlightedChargeId, setHighlightedChargeId] = useState<string | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const onNotFoundRef = useRef(onNotFound);
+  onNotFoundRef.current = onNotFound;
 
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
 
   const notify = useCallback((message: string) => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     setToast(message);
-    window.setTimeout(() => setToast((current) => (current === message ? null : current)), 3800);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((current) => (current === message ? null : current));
+      toastTimerRef.current = null;
+    }, 4200);
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
 
     async function loadWorkspace() {
-      const nextProfile = await gateway.profile(contractorId, signal);
-      const [nextSummary, nextTrend, everyCharge, filtered, nextClients, nextArchived, nextCustomers, nextActivity, nextGroups, nextSchedules] = await Promise.all([
+      const [nextProfile, nextSummary, nextTrend, everyCharge, nextClients, nextArchived, nextCustomers, nextActivity, nextGroups, nextSchedules] = await Promise.all([
+        gateway.profile(contractorId, signal),
         gateway.summary(contractorId, {}, signal),
         gateway.trend(contractorId, {}, signal),
         gateway.charges(contractorId, {}, signal),
-        gateway.charges(contractorId, chargesQueryFor(filter, search), signal),
         customersDirectory.list(contractorId, signal),
         customersDirectory.listArchived(contractorId, signal),
         gateway.customers(contractorId, {}, signal),
         gateway.activity(contractorId, { limit: 20 }, signal),
-        groupsGateway.list(contractorId),
-        schedulesGateway.list(contractorId),
+        groupsGateway.list(contractorId, signal),
+        schedulesGateway.list(contractorId, signal),
       ]);
       if (signal.aborted) return;
 
@@ -180,7 +198,7 @@ export function DashboardWorkspace({
       setSummary(nextSummary);
       setTrend(nextTrend);
       setAllCharges(everyCharge.charges);
-      setCharges(filtered);
+      setCharges((current) => current ?? everyCharge);
       setActivity(nextActivity);
       setCustomers(nextCustomers);
       setArchivedClients(nextArchived);
@@ -201,69 +219,87 @@ export function DashboardWorkspace({
         error instanceof DashboardApiError &&
         (error.status === 401 || error.status === 403 || error.status === 404)
       ) {
-        onNotFound?.();
+        onNotFoundRef.current?.();
         return;
       }
       setLoadError(error instanceof Error ? error.message : 'No fue posible cargar el espacio de cobros.');
     });
 
     return () => controller.abort();
-  }, [gateway, customersDirectory, groupsGateway, schedulesGateway, contractorId, filter, search, reloadKey, onNotFound]);
+  }, [gateway, customersDirectory, groupsGateway, schedulesGateway, contractorId, reloadKey]);
 
-  // Poll /api/payments while a live charge is open. SETTLED comes from the ledger.
-  // An expired attempt is only a signal: the screen asks for a new one when the user taps.
   useEffect(() => {
-    if (!activeCharge) return;
-    const chargeId = activeCharge.charge.chargeId;
-    const snapshot = activeCharge.charge;
+    const controller = new AbortController();
+    gateway
+      .charges(contractorId, chargesQueryFor(filter, debouncedSearch), controller.signal)
+      .then((filtered) => {
+        if (!controller.signal.aborted) setCharges(filtered);
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof DashboardApiError && (error.status === 401 || error.status === 403)) {
+          onNotFoundRef.current?.();
+        }
+      });
+    return () => controller.abort();
+  }, [gateway, contractorId, filter, debouncedSearch, reloadKey]);
+
+  // Poll GET /api/payments/{chargeId} while a live charge is open so attempt expiry and
+  // SETTLED/CANCELLED state stay synchronized even if SSE reconnects.
+  const activeChargeId = activeCharge?.charge.chargeId ?? null;
+  useEffect(() => {
+    if (!activeChargeId) return;
+    let inFlight = false;
+    const controller = new AbortController();
     const timer = window.setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
-        const res = await fetch('/api/payments', { headers: { Accept: 'application/json' } });
-        if (!res.ok) return;
-        const data = (await res.json()) as { payments?: PaymentIntentDto[] };
-        const matched = data.payments?.find((item) => item.id === chargeId);
-        if (!matched) return;
-        if (matched.status === 'SETTLED') {
-          const settled: DashboardChargeDto = {
-            ...snapshot,
-            status: 'paid',
-            paidCents: snapshot.amountCents,
-            paymentMethod: matched.paymentMethod ?? null,
-            paidAt: matched.settledAt ?? new Date().toISOString(),
-            version: matched.version,
-          };
+        const latest = await payments.findCharge(activeChargeId, controller.signal);
+        if (controller.signal.aborted) return;
+        if (latest.charge.status === 'paid') {
           setActiveCharge(null);
-          setPaidCharge(settled);
-          notify('¡Pago CoDi recibido y confirmado!');
+          setPaidCharge(latest.charge);
+          notify(
+            latest.charge.paymentMethod === 'codi' || !latest.charge.paymentMethod
+              ? '¡Pago CoDi® recibido en tu banco!'
+              : '¡Pago recibido y confirmado!',
+          );
+          reload();
+          return;
+        }
+        if (latest.charge.status === 'cancelled') {
+          setActiveCharge(null);
+          notify('Este cobro fue cancelado.');
           reload();
           return;
         }
         setActiveCharge((current) => {
-          if (!current || current.charge.chargeId !== matched.id) return current;
+          if (!current || current.charge.chargeId !== latest.charge.chargeId) return current;
           if (
-            current.attempt?.status === matched.attempt?.status &&
-            current.attempt?.expiresAt === matched.attempt?.expiresAt &&
-            current.codiQrString === matched.codiQrString &&
-            current.codiQrImage === matched.codiQrImage &&
-            current.paymentLinkUrl === matched.paymentLinkUrl
+            current.attempt?.status === latest.attempt?.status &&
+            current.attempt?.expiresAt === latest.attempt?.expiresAt &&
+            current.codiQrString === latest.codiQrString &&
+            current.codiQrImage === latest.codiQrImage &&
+            current.paymentLinkUrl === latest.paymentLinkUrl
           ) {
             return current;
           }
-          return {
-            ...current,
-            method: matched.method,
-            attempt: matched.attempt,
-            paymentLinkUrl: matched.paymentLinkUrl,
-            codiQrString: matched.codiQrString,
-            codiQrImage: matched.codiQrImage,
-          };
+          return latest;
         });
-      } catch {
-        /* Ignore transient polling errors. */
+      } catch (error: unknown) {
+        if (error instanceof DashboardApiError && error.status === 401) {
+          onNotFoundRef.current?.();
+        }
+      } finally {
+        inFlight = false;
       }
-    }, 3500);
-    return () => window.clearInterval(timer);
-  }, [activeCharge, notify, reload]);
+    }, 4000);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+    };
+  }, [activeChargeId, payments, notify, reload]);
 
   const activeChargeRef = useRef(activeCharge);
   activeChargeRef.current = activeCharge;
@@ -301,8 +337,13 @@ export function DashboardWorkspace({
         void gateway.activity(contractorId, { limit: 20 }).then((page) => {
           if (stopped) return;
           const newest = page.items[0]?.id ?? '';
-          const arrived = page.items.find((item) => item.type === 'payment_received' && item.id !== known);
+          const freshItems: ActivityItemDto[] = [];
+          for (const item of page.items) {
+            if (known && item.id === known) break;
+            freshItems.push(item);
+          }
           known = newest || known;
+          const arrived = freshItems.find((item) => item.type === 'payment_received');
           if (!arrived) return;
           showPayment(arrived);
           reload();
@@ -348,12 +389,26 @@ export function DashboardWorkspace({
 
   function handleModalError(error: unknown) {
     if (error instanceof DashboardApiError) {
-      if (error.code === 'version_conflict') {
-        reload();
-        setModalErrors({ form: 'Este cobro cambió recientemente. Actualizamos el tablero; vuelve a abrirlo para guardar.' });
+      if (error.status === 401) {
+        setModal(null);
+        onNotFoundRef.current?.();
         return;
       }
-      setModalErrors({ ...error.fields, ...(Object.keys(error.fields).length ? {} : { form: error.message }) });
+      if (error.code === 'version_conflict') {
+        reload();
+        setModalErrors({ form: 'Este cobro se actualizó hace un momento. Recargamos la lista; vuelve a abrirlo para guardar.' });
+        return;
+      }
+      const renderedFieldKeys = new Set(['amountCents', 'concept', 'dueDate', 'tags']);
+      const unmappedMessages = Object.entries(error.fields)
+        .filter(([key, value]) => Boolean(value) && !renderedFieldKeys.has(key))
+        .map(([, value]) => value);
+      const formFallback =
+        unmappedMessages[0] ?? (Object.keys(error.fields).length === 0 ? error.message : undefined);
+      setModalErrors({
+        ...error.fields,
+        ...(formFallback ? { form: formFallback } : {}),
+      });
       return;
     }
     setModalErrors({ form: 'No fue posible completar la acción.' });
@@ -548,38 +603,91 @@ export function DashboardWorkspace({
       .filter((item): item is CustomerProfileRecord => Boolean(item));
 
     if (members.length === 0) {
-      notify('Este grupo no tiene clientes activos.');
-      return;
+      throw new Error('Este grupo no tiene clientes activos.');
+    }
+    if (method === 'CODI_PUSH') {
+      const missingPhone = members.filter((member) => !member.phone || member.phone.replace(/\D/g, '').length < 10);
+      if (missingPhone.length > 0) {
+        throw new Error(
+          `Para cobrar por CoDi® al celular falta teléfono de 10 dígitos en: ${missingPhone.map((m) => m.name).join(', ')}.`,
+        );
+      }
     }
 
     let createdCount = 0;
     let lastId: string | null = null;
+    const failedNames: string[] = [];
     for (const member of members) {
-      const res = await payments.createCharge(contractorId, {
-        customerId: member.customerId,
-        clientName: member.name,
-        clientPhone: member.phone,
-        clientEmail: member.email,
-        concept: group.defaultConcept,
-        amountCents: group.unitAmountCents,
-        dueDate: todayInMexico(),
-        method,
-      });
-      createdCount += 1;
-      lastId = res.charge.chargeId;
+      try {
+        const res = await payments.createCharge(contractorId, {
+          customerId: member.customerId,
+          clientName: member.name,
+          clientPhone: member.phone,
+          clientEmail: member.email,
+          concept: group.defaultConcept,
+          amountCents: group.unitAmountCents,
+          dueDate: todayInMexico(),
+          method,
+        });
+        createdCount += 1;
+        lastId = res.charge.chargeId;
+      } catch (err) {
+        if (err instanceof DashboardApiError && err.status === 401) {
+          onNotFoundRef.current?.();
+          return;
+        }
+        failedNames.push(member.name);
+      }
     }
-    setHighlightedChargeId(lastId);
-    setFilter('pending');
-    setScreen('charges');
-    notify(`Se generaron ${createdCount} cobros para el grupo "${group.name}".`);
-    reload();
+    if (createdCount > 0) {
+      setHighlightedChargeId(lastId);
+      setFilter('pending');
+      setScreen('charges');
+      reload();
+    }
+    if (failedNames.length > 0 && createdCount > 0) {
+      notify(
+        `Se generaron ${createdCount} ${createdCount === 1 ? 'cobro' : 'cobros'} para "${group.name}". No se pudo cobrar a: ${failedNames.join(', ')}.`,
+      );
+      return;
+    }
+    if (failedNames.length > 0) {
+      throw new Error(`No fue posible generar los cobros para "${group.name}". Revisa tu estatus de CLABE e inténtalo de nuevo.`);
+    }
+    notify(`Se generaron ${createdCount} ${createdCount === 1 ? 'cobro' : 'cobros'} para el grupo "${group.name}".`);
+  }
+
+  async function handleReopenCharge(charge: DashboardChargeDto) {
+    try {
+      const current = await payments.findCharge(charge.chargeId);
+      if (current.charge.status === 'paid') {
+        setPaidCharge(current.charge);
+        setScreen('charge');
+        reload();
+        return;
+      }
+      if (current.charge.status !== 'pending') {
+        notify('Este cobro ya no está pendiente.');
+        reload();
+        return;
+      }
+      setActiveCharge(current);
+      setPaidCharge(null);
+      setScreen('charge');
+    } catch (error) {
+      if (error instanceof DashboardApiError && error.status === 401) {
+        onNotFoundRef.current?.();
+        return;
+      }
+      notify(error instanceof Error ? error.message : 'No fue posible abrir el código CoDi® de este cobro.');
+    }
   }
 
   async function handleRunScheduleNow(schedule: ScheduledCharge) {
     try {
       const updated = await schedulesGateway.run(contractorId, schedule.scheduleId);
       setSchedules((current) => current.map((item) => (item.scheduleId === updated.scheduleId ? updated : item)));
-      notify(`Cobro programado "${schedule.title}" enviado correctamente.`);
+      notify(`Cobros de "${schedule.title}" generados. Ya puedes verlos en Pagos.`);
       reload();
     } catch (error) {
       notify(error instanceof Error ? error.message : 'No fue posible generar los cobros.');
@@ -660,14 +768,27 @@ export function DashboardWorkspace({
     try {
       await gateway.cancelCharge(contractorId, activeCharge.charge.chargeId, {
         version: activeCharge.charge.version,
-        reason: 'Cancelado desde terminal de cobro',
+        reason: 'Cancelado desde Cobro rápido',
       });
-    } catch {
-      /* Ignore if already removed. */
+      setActiveCharge(null);
+      notify('Cobro cancelado.');
+      reload();
+    } catch (error) {
+      if (error instanceof DashboardApiError) {
+        if (error.status === 401) {
+          onNotFoundRef.current?.();
+          return;
+        }
+        if (error.status === 409) {
+          reload();
+          notify('Este cobro cambió hace un momento (puede que tu cliente ya haya pagado). Revisa el estatus en Pagos.');
+          return;
+        }
+        notify(error.message);
+        return;
+      }
+      notify('No fue posible cancelar el cobro. Revisa tu conexión e inténtalo de nuevo.');
     }
-    setActiveCharge(null);
-    notify('Cobro cancelado.');
-    reload();
   }
 
   if (loadError) {
@@ -685,8 +806,8 @@ export function DashboardWorkspace({
 
   if (!profile || !summary || !charges || !customers) {
     return (
-      <section className="db-shell db-body" aria-busy="true">
-        <p className="db-muted">Cargando tu terminal de cobros…</p>
+      <section className="db-shell db-body" aria-busy="true" role="status">
+        <p className="db-muted">Cargando tu espacio de cobros…</p>
       </section>
     );
   }
@@ -847,6 +968,7 @@ export function DashboardWorkspace({
               setOpenQuickClientForm(true);
               setScreen('clients');
             }}
+            onOpenProfile={() => navigateTo('profile')}
           />
         )}
 
@@ -859,6 +981,7 @@ export function DashboardWorkspace({
             onFilterChange={setFilter}
             onSearchChange={setSearch}
             onOpenAction={openActionModal}
+            onOpenCharge={(charge) => void handleReopenCharge(charge)}
             onCreatePayment={() => navigateTo('charge')}
             highlightedChargeId={highlightedChargeId}
             activityItems={activity?.items ?? []}

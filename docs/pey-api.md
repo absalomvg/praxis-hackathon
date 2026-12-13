@@ -1,4 +1,4 @@
-# Integración con `api.pey.mx` (Payment Links y CoDi QR)
+# Integración con `api.pey.mx` (CoDi® QR y CoDi® al celular)
 
 Referencia técnica y operativa para el módulo de pagos del backend en Go (`apps/backend`) y los contratos compartidos (`packages/contracts`).
 
@@ -10,8 +10,9 @@ Todas las llamadas hacia `https://api.pey.mx` se realizan exclusivamente desde e
 
 | Método (`PaymentMethodDto`) | Endpoint en `api.pey.mx` | Entrega al cliente | Uso principal |
 | :--- | :--- | :--- | :--- |
-| **`PAYMENT_LINK`** | `POST /payment-link/create`<br>`POST /payment-link/update`<br>`GET /payment-link/:id` | URL alojada por `pey` compartida por WhatsApp, correo electrónico o mensaje. | Cobros remotos, mensualidades, anticipos y recordatorios de pago (`MSJ Reminders`). |
-| **`CODI_QR`** | `POST /codi/qr` | Devuelve `id` (IDC), `qrString` y `qrImage` opcional para escanear desde la app bancaria. | Cobros presenciales al finalizar una sesión, clase o servicio. |
+| **`CODI_QR`** | `POST /codi/qr` | Devuelve `id` (IDC), `qrString` y `qrImage` para escanear desde la app bancaria. | Cobros presenciales al finalizar una visita, servicio o entrega (`0%` comisión). |
+| **`CODI_PUSH`** | `POST /codi/pn` | Envía una solicitud de cobro CoDi® directa al celular de 10 dígitos (`phoneNumber`) del cliente en su app bancaria. | Cobros a distancia, grupos y cobros programados (`0%` comisión). |
+| **`PAYMENT_LINK`** *(desactivado por defecto)* | `POST /payment-link/create` | Solo disponible si se habilita explícitamente `PEY_ALLOW_PAYMENT_LINKS=true` en despliegues de cuenta única. | Deshabilitado en modo multi-contratista porque `POST /payment-link/create` no acepta `bankAccountId` y contravendría las cláusulas de no custodia (`pey.mx/legal`). |
 
 > **Regla monetaria:** El dominio y los contratos internos operan en **centavos enteros** (`amountCents`, por ejemplo `80000` para `$800.00 MXN`). Únicamente el adaptador HTTP de infraestructura hacia `api.pey.mx` convierte centavos a pesos (`amount = amountCents / 100`).
 
@@ -51,19 +52,32 @@ Todas las llamadas hacia `https://api.pey.mx` se realizan exclusivamente desde e
   ```
 - **Nota de conciliación:** Cancelar un cobro localmente no invalida un QR ya emitido ante Banxico. Si llega un webhook de pago para un cobro cancelado, el cobro pasa a pagado (`SETTLED` en `/api/payments`). El vencimiento del QR (360 s) vence el intento, no el cobro: no hay un estado `EXPIRED` guardado.
 
-### 2.3 Cuentas bancarias destino (`/bank-account`)
+### 2.3 Solicitud CoDi® al celular (`POST https://api.pey.mx/codi/pn`)
 
-- `POST https://api.pey.mx/bank-account`: registra la CLABE de 18 dígitos del contratista/profesional (`alias`, `name`, `clabe`, `entity: "PERSON" | "BUSINESS"`, `taxId` opcional).
+- **Cuerpo de petición (JSON):**
+  - `amount` (`number`, obligatorio): importe en **pesos** (`> 0`).
+  - `concept` (`string`, obligatorio): descripción del cobro (`1..40` caracteres).
+  - `phoneNumber` (`string`, obligatorio): teléfono celular de 10 dígitos en México (`^\d{10}$`).
+  - `expiration` (`number`, obligatorio): `0` o entero `>= 360` segundos.
+  - `numRef` (`string`, opcional): referencia numérica de `1` a `7` dígitos.
+  - `bankAccountId` (`string`, obligatorio en Praxis): ULID de la cuenta bancaria destino del contratista.
+  - `metadata` (`Record<string, string>`, opcional): hasta 50 pares clave-valor.
+
+### 2.4 Cuentas bancarias destino (`/bank-account`)
+
+- `POST https://api.pey.mx/bank-account`: registra la CLABE de 18 dígitos del contratista/profesional (`alias`, `name`, `clabe`, `entity: "PERSON" | "BUSINESS"`, `taxId` opcional). La activación ante Banxico puede tomar hasta **5 días hábiles**.
 - `GET https://api.pey.mx/bank-account/:id`: consulta el estado de activación ante Banxico (`codiStatus`: `"PENDING"` | `"PROCESSING"` | `"ACTIVE"` | `"ERROR"`).
-- **Seguridad de datos:** No persistir la CLABE completa de 18 dígitos en la base de datos de la plataforma; conservar únicamente `peyBankAccountId` y los últimos 4 dígitos (`clabeLast4`).
+- **Seguridad de datos:** No persistir ni registrar en logs la CLABE completa de 18 dígitos en la plataforma; conservar únicamente `peyBankAccountId` y los últimos 4 dígitos (`clabeLast4`).
 
-### 2.4 Webhooks (`standardwebhooks`)
+### 2.5 Webhooks (`standardwebhooks`)
 
-- Todas las notificaciones de pago recibidas desde `pey` se verifican con el secreto `PEY_WEBHOOK_SECRET` siguiendo la especificación `standardwebhooks`.
+- Todas las notificaciones recibidas desde `pey` se verifican con el secreto `PEY_WEBHOOK_SECRET` siguiendo la especificación `standardwebhooks`.
 - El encabezado `webhook-id` actúa como llave de idempotencia obligatoria para evitar procesar dos veces la misma notificación.
 - `webhook-timestamp` debe estar a ±5 min del reloj del servidor; fuera de esa ventana se responde `401` (protege contra reenvíos).
 - Con `PEY_API_KEY` configurada y sin `PEY_WEBHOOK_SECRET`, `/api/webhooks/pey` responde `503` a todo y el arranque registra un aviso: sin firma nadie puede marcar cobros como pagados. Solo sin `PEY_API_KEY` (desarrollo local) se aceptan notificaciones sin firma.
-- En pagos CoDi (`codi.qr.payment_received`), la cuenta `clabe` incluida en el payload corresponde a la cuenta receptora del profesional; la conciliación con el cliente se realiza mediante el `codiQrId`, `clientReferenceId` o `numRef` asociado al cobro.
+- **Eventos procesados:**
+  - `codi.qr.payment_received` y `codi.pn.payment_received` (y `payment_link.payment_received` si `PEY_ALLOW_PAYMENT_LINKS=true`): concilia el cobro por `codiQrId`, `clientReferenceId` o `numRef` y responde sin exponer PII del cliente.
+  - `bank.account.updated`: actualiza `codiStatus` del contratista en tiempo real cuando Banxico concluye la validación de la CLABE. El payload contiene la `clabe` completa y nunca se registra en logs ni se devuelve en la respuesta HTTP.
 
 ---
 

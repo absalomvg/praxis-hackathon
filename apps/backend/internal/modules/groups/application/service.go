@@ -255,7 +255,7 @@ func (service *Service) SeedDemo(vendorID, clientID, clientName string) error {
 		Title: "Mensualidad Clientes Mensuales", TargetType: definitions.TargetGroup, TargetID: monthly.ID,
 		Concept: monthly.DefaultConcept, UnitAmountCents: monthly.UnitAmountCents,
 		Frequency: definitions.FrequencyMonthly, NextRunDate: domain.AddDays(today, 3),
-		RunTime: definitions.DefaultRunTime, Channel: definitions.ChannelLinkWhatsApp,
+		RunTime: definitions.DefaultRunTime, Channel: definitions.ChannelCodiPush,
 	}); err != nil || len(fields) > 0 {
 		return seedErr(fields, err)
 	}

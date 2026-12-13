@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { DashboardProfileDto, PaymentMethodDto } from '@platform/contracts';
 import type { CreatedChargeResult } from '../application/dashboard-gateway';
-import { formatMxnCents } from '../domain/dashboard';
+import { formatMxnCents, formatMxPhone } from '../domain/dashboard';
 import { useCodiQrSrc } from './ChargeDeliveryPanels';
 import {
   ArrowLeftIcon,
@@ -31,7 +31,7 @@ function secondsUntil(expiresAt: string | undefined, method: PaymentMethodDto): 
     const remaining = Date.parse(expiresAt) - Date.now();
     if (!Number.isNaN(remaining)) return Math.max(0, Math.ceil(remaining / 1000));
   }
-  return method === 'CODI_QR' ? INITIAL_QR_SECONDS : 0;
+  return method === 'CODI_QR' || method === 'CODI_PUSH' ? INITIAL_QR_SECONDS : 0;
 }
 
 function formatCountdown(seconds: number): string {
@@ -53,21 +53,24 @@ export function ActiveChargeView({
 }: ActiveChargeViewProps) {
   const [remainingSeconds, setRemainingSeconds] = useState(INITIAL_QR_SECONDS);
   const [renewing, setRenewing] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const qrSrc = useCodiQrSrc(activeCharge.codiQrImage, activeCharge.codiQrString);
   const businessTitle = profile.business.name.trim() || profile.name;
   const { charge, method, paymentLinkUrl, attempt } = activeCharge;
-  const attemptExpired = attempt?.status === 'expired';
+  const isTimedCodi = method === 'CODI_QR' || method === 'CODI_PUSH';
+  const attemptExpired = attempt?.status === 'expired' || (isTimedCodi && remainingSeconds === 0);
   const expiresAt = attempt?.expiresAt;
 
   useEffect(() => {
     const initial = secondsUntil(expiresAt, method);
     setRemainingSeconds(initial);
-    if (method !== 'CODI_QR' || initial === 0) return;
+    if (!isTimedCodi || initial === 0) return;
     const timer = window.setInterval(() => {
       setRemainingSeconds((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [charge.chargeId, method, expiresAt]);
+  }, [charge.chargeId, method, expiresAt, isTimedCodi]);
 
   async function handleRenew() {
     if (renewing) return;
@@ -79,9 +82,11 @@ export function ActiveChargeView({
     }
   }
 
-  const shareMessage = `Hola ${charge.customerName}, te comparto tu cobro por ${formatMxnCents(charge.amountCents)} (${charge.concept}) a ${businessTitle}.${paymentLinkUrl ? ` Paga aquí: ${paymentLinkUrl}` : ''}`;
-  const whatsappHref = customerPhone
-    ? `https://wa.me/52${customerPhone}?text=${encodeURIComponent(shareMessage)}`
+  const formattedPhone = customerPhone ? formatMxPhone(customerPhone) : '';
+  const cleanDigits = customerPhone ? customerPhone.replace(/\D/g, '').slice(-10) : '';
+  const shareMessage = `Hola ${charge.customerName}, soy ${businessTitle}. Te comparto tu enlace de pago por ${formatMxnCents(charge.amountCents)} MXN (${charge.concept}): ${paymentLinkUrl ?? ''} ¡Gracias!`;
+  const whatsappHref = cleanDigits
+    ? `https://wa.me/52${cleanDigits}?text=${encodeURIComponent(shareMessage)}`
     : `https://wa.me/?text=${encodeURIComponent(shareMessage)}`;
 
   async function handleCopy(text: string) {
@@ -103,9 +108,11 @@ export function ActiveChargeView({
         <span className="db-badge is-pending">
           <ClockIcon />
           <span>
-            {method === 'CODI_QR'
-              ? `Esperando pago · ${formatCountdown(remainingSeconds)}`
-              : 'Esperando pago'}
+            {attemptExpired
+              ? 'Código vencido'
+              : isTimedCodi
+                ? `Esperando pago · ${formatCountdown(remainingSeconds)}`
+                : 'Esperando pago'}
           </span>
         </span>
       </div>
@@ -157,52 +164,81 @@ export function ActiveChargeView({
             <div className="v2-push-circle" aria-hidden="true">
               <SmartphoneIcon />
             </div>
-            <strong>Solicitud CoDi enviada al celular</strong>
+            <strong>{attemptExpired ? 'Solicitud CoDi® vencida' : 'Solicitud CoDi® enviada al celular'}</strong>
             <p className="db-muted">
-              {charge.customerName} recibió la notificación bancaria
-              {customerPhone ? ` en +52 ${customerPhone}` : ''}. Cuando autorice el pago lo verás aquí al instante.
+              {attemptExpired
+                ? 'Pasaron 6 minutos sin confirmación. Genera una nueva solicitud para enviarla de nuevo al celular de tu cliente.'
+                : `${charge.customerName} recibió la notificación bancaria${formattedPhone ? ` en +52 ${formattedPhone}` : ''}. Cuando autorice el pago lo verás aquí al instante.`}
             </p>
           </div>
         )}
 
         {attemptExpired && (
           <button type="button" className="db-btn-accent" disabled={renewing} onClick={() => void handleRenew()}>
-            {renewing ? 'Generando código…' : 'Generar nuevo código'}
+            {renewing ? 'Generando nuevo cobro…' : method === 'CODI_PUSH' ? 'Reenviar solicitud CoDi®' : 'Generar nuevo QR CoDi®'}
           </button>
         )}
 
         <div className="v2-clabe-reassure">
           <ShieldCheckIcon />
-          <span>Depósito directo a tu CLABE {clabeLabel} · 0% comisión CoDi® vía Pey / Banxico</span>
+          <span>Cae directo a tu cuenta CLABE {clabeLabel} · 0% comisión CoDi® (Banxico)</span>
         </div>
       </article>
 
-      <div className="v2-share-card">
-        <p className="v2-share-title">
-          {method === 'PAYMENT_LINK' ? 'Enviar enlace ahora' : '¿Tu cliente prefiere pagar por mensaje?'}
-        </p>
-        <div className="v2-share-actions">
-          <a className="v2-btn-whatsapp" href={whatsappHref} target="_blank" rel="noreferrer">
-            <ShareIcon />
-            <span>Enviar por WhatsApp</span>
-          </a>
-          {paymentLinkUrl && (
+      {paymentLinkUrl && (
+        <div className="v2-share-card">
+          <p className="v2-share-title">Enviar enlace de pago</p>
+          <div className="v2-share-actions">
+            <a className="v2-btn-whatsapp" href={whatsappHref} target="_blank" rel="noopener noreferrer">
+              <ShareIcon />
+              <span>Enviar por WhatsApp</span>
+            </a>
             <button type="button" className="db-btn-secondary" onClick={() => void handleCopy(paymentLinkUrl)}>
               <CopyIcon />
               <span>Copiar enlace</span>
             </button>
-          )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {confirmingCancel && (
+        <div className="db-card v2-cancel-confirm" role="alert">
+          <strong>¿Cancelar este cobro?</strong>
+          <p className="db-muted">
+            Si tu cliente ya escaneó el QR o autorizó la notificación en su banco, el pago podría acreditarse de todas formas y quedar registrado como pagado.
+          </p>
+          <div className="db-row-actions">
+            <button
+              type="button"
+              className="db-btn-danger"
+              disabled={cancelling}
+              onClick={() => {
+                setCancelling(true);
+                void Promise.resolve(onCancelCharge()).finally(() => {
+                  setCancelling(false);
+                  setConfirmingCancel(false);
+                });
+              }}
+            >
+              {cancelling ? 'Cancelando…' : 'Sí, cancelar cobro'}
+            </button>
+            <button type="button" className="db-btn-secondary" disabled={cancelling} onClick={() => setConfirmingCancel(false)}>
+              Seguir esperando
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="v2-active-footer">
         <button type="button" className="db-btn-secondary" onClick={onBack}>
           <CheckIcon />
           <span>Dejar pendiente y volver</span>
         </button>
-        <button type="button" className="db-btn-ghost v2-danger-text" onClick={onCancelCharge}>
-          Cancelar cobro
-        </button>
+        {!confirmingCancel && (
+          <button type="button" className="db-btn-ghost v2-danger-text" onClick={() => setConfirmingCancel(true)}>
+            Cancelar cobro
+          </button>
+        )}
       </div>
     </section>
   );

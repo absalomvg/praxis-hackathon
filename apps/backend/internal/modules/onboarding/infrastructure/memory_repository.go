@@ -145,6 +145,21 @@ func (repository *MemoryRepository) FindByCLABE(clabe string) (domain.User, bool
 	return domain.User{}, false
 }
 
+// FindByBankAccountID busca un usuario por el identificador ULID de cuenta en Pey.
+func (repository *MemoryRepository) FindByBankAccountID(bankAccountID string) (domain.User, bool) {
+	if bankAccountID == "" {
+		return domain.User{}, false
+	}
+	repository.mutex.RLock()
+	defer repository.mutex.RUnlock()
+	for _, user := range repository.records {
+		if user.BankAccountID == bankAccountID {
+			return cloneUser(user), true
+		}
+	}
+	return domain.User{}, false
+}
+
 // Remove borra el alta que no pudo guardar su primer cliente.
 func (repository *MemoryRepository) Remove(id string) error {
 	repository.mutex.Lock()

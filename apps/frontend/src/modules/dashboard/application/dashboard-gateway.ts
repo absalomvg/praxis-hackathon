@@ -58,14 +58,14 @@ export interface CustomersDirectoryGateway {
 }
 
 export interface GroupsGateway {
-  list(contractorId: string): Promise<ClientGroup[]>;
+  list(contractorId: string, signal?: AbortSignal): Promise<ClientGroup[]>;
   create(contractorId: string, input: ClientGroupInput): Promise<ClientGroup>;
   update(contractorId: string, groupId: string, input: ClientGroupInput): Promise<ClientGroup>;
   remove(contractorId: string, groupId: string): Promise<void>;
 }
 
 export interface SchedulesGateway {
-  list(contractorId: string): Promise<ScheduledCharge[]>;
+  list(contractorId: string, signal?: AbortSignal): Promise<ScheduledCharge[]>;
   create(contractorId: string, input: ScheduledChargeInput): Promise<ScheduledCharge>;
   pause(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
   resume(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
@@ -78,6 +78,7 @@ export interface SchedulesGateway {
  * The dashboard does not store these effects.
  */
 export interface PaymentsGateway {
+  findCharge(chargeId: string, signal?: AbortSignal): Promise<CreatedChargeResult>;
   createCharge(contractorId: string, input: NewChargeInput): Promise<CreatedChargeResult>;
   sendReminder(contractorId: string, chargeId: string): Promise<ReminderResult>;
   requestAttempt(contractorId: string, chargeId: string, method: PaymentMethodDto): Promise<CreatedChargeResult>;

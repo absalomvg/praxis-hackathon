@@ -262,7 +262,7 @@ func validFrequency(value string) bool {
 
 func validChannel(value string) bool {
 	switch value {
-	case definitions.ChannelLinkWhatsApp, definitions.ChannelCodiPush, definitions.ChannelPaymentLink:
+	case definitions.ChannelLinkWhatsApp, definitions.ChannelCodiPush, definitions.ChannelCodiQR, definitions.ChannelPaymentLink:
 		return true
 	default:
 		return false
@@ -271,10 +271,14 @@ func validChannel(value string) bool {
 
 // ChargeMethod traduce el canal de la pantalla al método que payments acepta.
 func ChargeMethod(channel string) string {
-	if channel == definitions.ChannelCodiPush {
+	switch channel {
+	case definitions.ChannelCodiPush:
 		return definitions.ChargeMethodPush
+	case definitions.ChannelCodiQR:
+		return definitions.ChargeMethodQR
+	default:
+		return definitions.ChargeMethodLink
 	}
-	return definitions.ChargeMethodLink
 }
 
 // AdvanceDate mueve la próxima ejecución. Un cobro único conserva la fecha.

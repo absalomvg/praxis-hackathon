@@ -28,7 +28,7 @@ const (
 	MessageEmail              = "Ingresa un email válido."
 	MessageDueDate            = "Elige una fecha válida."
 	MessageClientMissing      = "Este cliente no está registrado."
-	MessageAccount            = "La cuenta todavía no puede recibir CoDi."
+	MessageAccount            = "Tu cuenta CLABE aún se está activando para recibir CoDi®. Revisa tu Perfil o intenta verificar el estatus."
 	MessageVendorMissing      = "No se encontró el vendedor."
 	MessagePaymentMissing     = "No se encontró el cobro."
 	MessageClientArchived     = "Este cliente está archivado. Restáuralo para cobrarle."
@@ -52,9 +52,9 @@ const (
 	MessageWebhookSignature   = "Firma de webhook inválida."
 	MessageWebhookStale       = "La notificación está fuera de la ventana de tiempo permitida."
 	MessageWebhookUnavailable = "Las notificaciones de Pey no están configuradas."
-	MessageLinks              = "Los enlaces de pago no están disponibles por ahora. Usa un cobro CoDi."
+	MessageLinks              = "Por cumplimiento sin custodia de fondos, solo están activos los cobros CoDi® directos a tu CLABE (QR CoDi® o CoDi® al celular)."
 	MessageSave               = "No fue posible crear el cobro."
-	MessagePey                = "No fue posible crear el cobro en Pey."
+	MessagePey                = "No pudimos generar el cobro en este momento. Intenta de nuevo en unos segundos."
 	MessageReview             = "Revisa los campos del formulario."
 	MessageJSON               = "El JSON es inválido o contiene campos desconocidos."
 	MessageOneObject          = "Envía un único objeto JSON."
@@ -163,7 +163,7 @@ const (
 	WhatsAppURL             = "https://wa.me/"
 	MexicoCountryCode       = "52"
 	// ReminderTemplate: cliente, concepto, monto con formato y, si hay enlace vigente, la línea del enlace.
-	ReminderTemplate = "Hola %s, te recuerdo el pago de %s por %s.%s ¡Gracias!"
+	ReminderTemplate = "Hola %s, te comparto un recordatorio amable de tu pago pendiente de %s por %s MXN.%s ¡Muchas gracias!"
 	ReminderLinkLine = " Puedes pagar aquí: %s."
 )
 

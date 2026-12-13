@@ -278,7 +278,7 @@ func (repository *SQLiteRepository) BanksToRefresh() ([]domain.User, error) {
 }
 
 func (repository *SQLiteRepository) Find(id string) (domain.User, bool) {
-	return repository.findOne(`vendors.id = ?`, id)
+	return repository.findOne("id", `vendors.id = ?`, id)
 }
 
 // FindByCLABE busca un usuario por CLABE normalizada.
@@ -286,10 +286,18 @@ func (repository *SQLiteRepository) FindByCLABE(clabe string) (domain.User, bool
 	if clabe == "" {
 		return domain.User{}, false
 	}
-	return repository.findOne(`bank_accounts.clabe = ? LIMIT 1`, clabe)
+	return repository.findOne("clabe", `bank_accounts.clabe = ? LIMIT 1`, clabe)
 }
 
-func (repository *SQLiteRepository) findOne(whereClause, arg string) (domain.User, bool) {
+// FindByBankAccountID busca un usuario por el identificador ULID de cuenta en Pey.
+func (repository *SQLiteRepository) FindByBankAccountID(bankAccountID string) (domain.User, bool) {
+	if bankAccountID == "" {
+		return domain.User{}, false
+	}
+	return repository.findOne("bankAccountId", `bank_accounts.bank_account_id = ? LIMIT 1`, bankAccountID)
+}
+
+func (repository *SQLiteRepository) findOne(kind, whereClause, arg string) (domain.User, bool) {
 	var user domain.User
 	var taxRegime sql.NullString
 	err := repository.vendors.QueryRow(`SELECT vendors.id, vendors.name, vendors.profession, vendors.plan,
@@ -303,7 +311,11 @@ func (repository *SQLiteRepository) findOne(whereClause, arg string) (domain.Use
 		&user.CLABE, &user.CodiStatus, &user.BankAccountID)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
-			log.Printf("onboarding: find vendor %s: %v", arg, err)
+			if kind == "clabe" {
+				log.Printf("onboarding: find vendor by clabe: %v", err)
+			} else {
+				log.Printf("onboarding: find vendor by %s (%s): %v", kind, arg, err)
+			}
 		}
 		return domain.User{}, false
 	}

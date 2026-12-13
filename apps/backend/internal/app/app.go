@@ -118,7 +118,13 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	clientAdapter := onboardingClients{directory: directory}
 	onb := onboarding.Register(mux, deps.Onboardings, deps.Banks, acc.Owners, clientAdapter, deps.ProContractorIDs, acc.Guard)
 	plans.source = onb.Plans
-	charges := payments.Register(mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory}, deps.Collector, deps.Links, paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled}, deps.Clock, acc.Guard)
+	charges := payments.Register(
+		mux, deps.Payments, deps.PaymentVendors, paymentsClients{directory: directory},
+		deps.Collector, deps.Links,
+		paymentsdomain.WebhookPolicy{Secret: deps.WebhookSecret, Required: deps.PeyEnabled},
+		deps.Clock, acc.Guard,
+		bankWebhookUpdater(deps.Onboardings),
+	)
 	automation := groups.Register(mux, deps.Groups, groupsMembers{directory: directory}, groupsCharger{charges: charges}, deps.Clock, acc.Guard)
 	eraser.groups = automation.RemoveForVendor
 	eraser.payments = charges.RemoveForVendor
@@ -132,7 +138,7 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 	if err := seedDemoGroups(deps.Policy, deps.Accounts, directory, automation); err != nil {
 		return nil, err
 	}
-	return mux, nil
+	return WrapSecurity(mux), nil
 }
 
 // vendorGate answers whether the onboarding repository already has that vendor.
@@ -180,7 +186,7 @@ func (source refreshingVendorSource) Account(vendorID string) (paymentsdomain.Ac
 	if err != nil || !found || account.BankAccountID == "" || bankRefreshSettled(account.CodiStatus) {
 		return account, found, err
 	}
-	syncBankStatus(source.repository, source.lookup, vendorID)
+	syncBankStatus(context.Background(), source.repository, source.lookup, vendorID)
 	return source.base.Account(vendorID)
 }
 
@@ -188,14 +194,49 @@ func bankRefreshSettled(status string) bool {
 	return status == onbdef.CodiActive || status == onbdef.CodiError
 }
 
+type bankAccountFinder interface {
+	FindByBankAccountID(bankAccountID string) (onbdomain.User, bool)
+}
+
+func bankWebhookUpdater(repository onbdomain.Repository) payments.BankAccountUpdater {
+	finder, ok := repository.(bankAccountFinder)
+	if !ok || repository == nil {
+		return nil
+	}
+	return func(_ context.Context, bankAccountID, codiStatus string) (bool, error) {
+		if bankAccountID == "" || codiStatus == "" {
+			return false, nil
+		}
+		user, found := finder.FindByBankAccountID(bankAccountID)
+		if !found {
+			return false, nil
+		}
+		if user.CodiStatus == codiStatus {
+			return true, nil
+		}
+		updated, attachOK := onbdomain.AttachBankAccount(user, onbdomain.BankAccount{
+			ID:     bankAccountID,
+			Status: codiStatus,
+		})
+		if !attachOK {
+			return false, nil
+		}
+		if _, err := repository.RecordBankAccount(updated); err != nil {
+			return false, err
+		}
+		log.Printf("onboarding: bank.account.updated vendor=%s status=%s", user.ID, codiStatus)
+		return true, nil
+	}
+}
+
 // syncBankStatus asks Pey for the current CLABE status and lets onboarding store it.
 // ACTIVE and ERROR are left alone.
-func syncBankStatus(repository onbdomain.Repository, lookup bankStatusLookup, vendorID string) {
+func syncBankStatus(parent context.Context, repository onbdomain.Repository, lookup bankStatusLookup, vendorID string) {
 	user, found := repository.Find(vendorID)
 	if !found || user.BankAccountID == "" || bankRefreshSettled(user.CodiStatus) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
 	payload, lookupErr := lookup.Lookup(ctx, user.BankAccountID)
 	if lookupErr != nil {
@@ -227,7 +268,12 @@ func StartBankRefresh(ctx context.Context, repository onbdomain.Repository, bank
 		return
 	}
 	go func() {
-		refreshPendingBanks(repository, lookup)
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("onboarding: StartBankRefresh panic recovered: %v", r)
+			}
+		}()
+		refreshPendingBanks(ctx, repository, lookup)
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
 		for {
@@ -235,13 +281,13 @@ func StartBankRefresh(ctx context.Context, repository onbdomain.Repository, bank
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				refreshPendingBanks(repository, lookup)
+				refreshPendingBanks(ctx, repository, lookup)
 			}
 		}
 	}()
 }
 
-func refreshPendingBanks(repository onbdomain.Repository, lookup bankStatusLookup) {
+func refreshPendingBanks(ctx context.Context, repository onbdomain.Repository, lookup bankStatusLookup) {
 	list, ok := repository.(bankRefreshList)
 	if !ok {
 		return
@@ -252,7 +298,10 @@ func refreshPendingBanks(repository onbdomain.Repository, lookup bankStatusLooku
 		return
 	}
 	for _, user := range users {
-		syncBankStatus(repository, lookup, user.ID)
+		if ctx.Err() != nil {
+			return
+		}
+		syncBankStatus(ctx, repository, lookup, user.ID)
 	}
 }
 

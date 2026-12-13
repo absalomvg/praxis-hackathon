@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Praxis">
+  <rect width="64" height="64" rx="16" fill="#0f172a" />
+  <path
+    d="M21 48V16h14.5c7.4 0 12.5 4.4 12.5 11.2 0 6.8-5.1 11.3-12.5 11.3H28.5V48H21zm7.5-15.8h6.4c3.4 0 5.5-1.9 5.5-5 0-3-2.1-4.9-5.5-4.9h-6.4v9.9z"
+    fill="#9bea73"
+  />
+</svg>

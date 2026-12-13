@@ -2,6 +2,7 @@ package presentation
 
 import (
 	"bytes"
+	"context"
 	"contractors-platform/backend/internal/modules/payments/definitions"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"contractors-platform/backend/internal/modules/payments/infrastructure"
@@ -155,5 +156,42 @@ func TestPeyWebhookAcceptsUnsignedOnlyInLocalModeWithoutPey(t *testing.T) {
 	}
 	if items, _ := repo.ListByVendor(saved.VendorID); items[0].Status != definitions.ChargePaid {
 		t.Fatalf("local unsigned webhook should settle: %+v", items[0])
+	}
+	if bytes.Contains(response.Body.Bytes(), []byte("Luis López")) {
+		t.Fatalf("webhook response must not leak client PII: %s", response.Body.String())
+	}
+}
+
+func TestPeyWebhookHandlesBankAccountUpdatedWithoutLeakingCLABE(t *testing.T) {
+	repo := infrastructure.NewMemoryRepository()
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("test-pey-secret-key"))
+	var gotBankID, gotStatus string
+	handler := PeyWebhook(repo, domain.WebhookPolicy{Secret: secret, Required: true}, webhookNow, func(_ context.Context, bankAccountID, codiStatus string) (bool, error) {
+		gotBankID = bankAccountID
+		gotStatus = codiStatus
+		return true, nil
+	})
+	payload := []byte(`{"type":"bank.account.updated","bankAccountId":"01JBAVWE4NS5TGXHWGMX3KH23Q","codiStatus":"ACTIVE","clabe":"012180001234567899"}`)
+	headers := map[string]string{
+		"webhook-id":        "wh_bank_1",
+		"webhook-timestamp": "1790724818",
+		"webhook-signature": signWebhook(secret, "wh_bank_1", "1790724818", payload),
+	}
+
+	res := postWebhook(handler, payload, headers)
+	if res.Code != http.StatusOK || !bytes.Contains(res.Body.Bytes(), []byte(`"updated"`)) {
+		t.Fatalf("expected 200 updated, got %d %s", res.Code, res.Body.String())
+	}
+	if gotBankID != "01JBAVWE4NS5TGXHWGMX3KH23Q" || gotStatus != "ACTIVE" {
+		t.Fatalf("unexpected callback args: id=%q status=%q", gotBankID, gotStatus)
+	}
+	if bytes.Contains(res.Body.Bytes(), []byte("012180001234567899")) {
+		t.Fatalf("webhook response must never echo CLABE: %s", res.Body.String())
+	}
+
+	// Duplicate webhook-id must be deduplicated.
+	dup := postWebhook(handler, payload, headers)
+	if dup.Code != http.StatusOK || !bytes.Contains(dup.Body.Bytes(), []byte(`"duplicate"`)) {
+		t.Fatalf("expected duplicate on replay, got %d %s", dup.Code, dup.Body.String())
 	}
 }

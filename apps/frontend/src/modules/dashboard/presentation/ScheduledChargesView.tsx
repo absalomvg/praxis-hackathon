@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { CustomerRowDto } from '@platform/contracts';
 import {
+  ACTIVE_SCHEDULE_CHANNELS,
   CONCEPT_MAX_LENGTH,
   SCHEDULE_CHANNEL_LABELS,
   SCHEDULE_FREQUENCY_LABELS,
@@ -76,8 +77,9 @@ export function ScheduledChargesView({
   const [frequency, setFrequency] = useState<ScheduleFrequency>('monthly');
   const [nextRunDate, setNextRunDate] = useState(todayInMexico());
   const [runTime, setRunTime] = useState('09:00');
-  const [channel, setChannel] = useState<ScheduleDeliveryChannel>('PAYMENT_LINK_WA');
+  const [channel, setChannel] = useState<ScheduleDeliveryChannel>('CODI_PUSH');
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [runningId, setRunningId] = useState<string | null>(null);
 
   const nextActive = schedules
@@ -98,6 +100,7 @@ export function ScheduledChargesView({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const amountCents = pesosToCents(amount);
     if (!targetKey) {
       setError('Selecciona un cliente o grupo para programar el cobro.');
@@ -112,7 +115,7 @@ export function ScheduledChargesView({
       return;
     }
     if (!nextRunDate) {
-      setError('Selecciona la fecha del primer envío.');
+      setError('Selecciona la fecha del próximo cobro.');
       return;
     }
 
@@ -121,8 +124,13 @@ export function ScheduledChargesView({
     const group = isGroup ? groups.find((g) => g.groupId === rawId) : undefined;
     const client = !isGroup ? customers.find((c) => c.customerId === rawId) : undefined;
     const targetName = group?.name ?? client?.name ?? 'Destinatario';
-    const memberCount = group ? Math.max(1, group.memberIds.length) : 1;
+    const activeMembers = group
+      ? group.memberIds.filter((id) => customers.some((c) => c.customerId === id)).length
+      : 1;
+    const memberCount = Math.max(1, activeMembers);
 
+    setSaving(true);
+    setError(null);
     try {
       await onCreateSchedule({
         title: title.trim() || `${concept.trim()} · ${targetName}`,
@@ -143,6 +151,8 @@ export function ScheduledChargesView({
       onClearPrefill();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'No fue posible guardar el cobro programado.');
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -160,7 +170,9 @@ export function ScheduledChargesView({
       <div className="db-section-header">
         <div>
           <h2>Cobros programados</h2>
-          <p className="db-muted">Envío automático por Payment Link, CoDi Push o aviso WhatsApp.</p>
+          <p className="db-muted">
+            Guarda tus cobros recurrentes por CoDi® y genéralos con un toque cuando llegue la fecha.
+          </p>
         </div>
         <button
           type="button"
@@ -179,7 +191,7 @@ export function ScheduledChargesView({
         <article className="v2-next-schedule-card v2-next-schedule-wide">
           <div>
             <div className="v2-next-schedule-head">
-              <span className="v2-next-eyebrow">PRÓXIMO ENVÍO AUTOMÁTICO</span>
+              <span className="v2-next-eyebrow">PRÓXIMO COBRO PROGRAMADO</span>
               <span className="v2-dark-pill">{SCHEDULE_FREQUENCY_LABELS[nextActive.frequency]}</span>
             </div>
             <strong>
@@ -200,8 +212,8 @@ export function ScheduledChargesView({
       {formOpen && (
         <form className="db-card db-stack" onSubmit={handleSubmit} noValidate aria-label="Nuevo cobro programado">
           <div>
-            <h3>Programar envío automático</h3>
-            <p className="db-muted">Elige un cliente o grupo, la periodicidad y el canal de entrega.</p>
+            <h3>Nueva plantilla de cobro recurrente</h3>
+            <p className="db-muted">Elige un cliente o grupo, la frecuencia y el método CoDi® para generarlo con un toque.</p>
           </div>
 
           <div className="db-form-grid">
@@ -278,22 +290,22 @@ export function ScheduledChargesView({
             </div>
 
             <div className="form-field">
-              <label htmlFor={`${baseId}-channel`}>Canal de entrega</label>
+              <label htmlFor={`${baseId}-channel`}>Método CoDi®</label>
               <select
                 id={`${baseId}-channel`}
                 value={channel}
                 onChange={(e) => setChannel(e.target.value as ScheduleDeliveryChannel)}
               >
-                {Object.entries(SCHEDULE_CHANNEL_LABELS).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
+                {ACTIVE_SCHEDULE_CHANNELS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
                   </option>
                 ))}
               </select>
             </div>
 
             <div className="form-field">
-              <label htmlFor={`${baseId}-date`}>Próximo envío *</label>
+              <label htmlFor={`${baseId}-date`}>Próxima fecha *</label>
               <input
                 id={`${baseId}-date`}
                 type="date"
@@ -332,13 +344,14 @@ export function ScheduledChargesView({
           )}
 
           <div className="db-row-actions">
-            <button type="submit" className="db-btn-accent">
+            <button type="submit" className="db-btn-accent" disabled={saving}>
               <CalendarClockIcon />
-              <span>Guardar programación</span>
+              <span>{saving ? 'Guardando…' : 'Guardar programación'}</span>
             </button>
             <button
               type="button"
               className="db-btn-secondary"
+              disabled={saving}
               onClick={() => {
                 setFormOpen(false);
                 onClearPrefill();
@@ -402,7 +415,7 @@ export function ScheduledChargesView({
                       onClick={() => void handleExecuteNow(item)}
                     >
                       <BoltIcon />
-                      <span>{busy ? 'Enviando…' : 'Enviar ya'}</span>
+                      <span>{busy ? 'Generando…' : 'Generar ahora'}</span>
                     </button>
                     <button
                       type="button"
@@ -415,7 +428,11 @@ export function ScheduledChargesView({
                       type="button"
                       className="db-action-btn v2-danger-text"
                       aria-label={`Eliminar programación ${item.title}`}
-                      onClick={() => onDeleteSchedule(item.scheduleId)}
+                      onClick={() => {
+                        if (window.confirm(`¿Eliminar el cobro programado "${item.title}"?`)) {
+                          void onDeleteSchedule(item.scheduleId);
+                        }
+                      }}
                     >
                       <TrashIcon />
                     </button>

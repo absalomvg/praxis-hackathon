@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ShieldCheckIcon, XIcon } from './DashboardIcons';
 
 interface PrivacyNoticeModalProps {
@@ -6,6 +7,15 @@ interface PrivacyNoticeModalProps {
 }
 
 export function PrivacyNoticeModal({ open, onClose }: PrivacyNoticeModalProps) {
+  useEffect(() => {
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') onClose();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
@@ -31,42 +41,55 @@ export function PrivacyNoticeModal({ open, onClose }: PrivacyNoticeModalProps) {
 
         <div className="v2-privacy-body">
           <p>
-            <strong>Responsable del tratamiento:</strong> Praxis (Plataforma de Contratistas), proyecto participante del
-            Hackatón México 2026, es responsable del tratamiento de los datos personales recabados conforme a la Ley
-            Federal de Protección de Datos Personales en Posesión de los Particulares (LFPDPPP).
+            <strong>Responsable del tratamiento:</strong> Praxis es responsable del tratamiento de los datos personales
+            recabados a través de esta aplicación, conforme a la Ley Federal de Protección de Datos Personales en
+            Posesión de los Particulares (LFPDPPP).
           </p>
 
           <h4>1. Datos personales que recabamos</h4>
           <ul>
             <li>
               <strong>De contratistas y negocios:</strong> nombre, profesión u oficio, correo electrónico, teléfono,
-              datos comerciales/fiscales opcionales (razón social, giro, RFC, régimen fiscal) y CLABE interbancaria
-              (remitida a Pey para registro de cuenta destino; la interfaz solo expone los últimos 4 dígitos).
+              datos comerciales/fiscales opcionales (razón social, giro, RFC, régimen fiscal) y CLABE interbancaria de
+              18 dígitos (remitida al procesador tecnológico para registrar tu cuenta destino CoDi®; la interfaz solo
+              muestra los últimos 4 dígitos).
             </li>
             <li>
-              <strong>De clientes y pagadores:</strong> nombre, teléfono, correo opcional y datos fiscales opcionales
-              necesarios para emitir solicitudes de cobro y comprobantes.
+              <strong>De clientes pagadores:</strong> nombre, teléfono, correo opcional y datos fiscales opcionales
+              necesarios para generar solicitudes de cobro CoDi® y comprobantes.
             </li>
           </ul>
 
-          <h4>2. Finalidades y operación sin custodia de fondos</h4>
+          <h4>2. Finalidades, encargados y operación sin custodia de fondos</h4>
           <p>
-            Los datos se utilizan exclusivamente para crear y administrar tu cuenta, generar mensajes de cobro CoDi®
-            (QR, notificaciones push y enlaces de pago) a través del API de <strong>pey®</strong> (Koshi, S.A. de C.V.,
-            actuando como encargado del tratamiento) y conciliar el estatus de tus pagos.{' '}
-            <strong>Praxis no recibe ni custodia fondos:</strong> los pagos se liquidan directamente entre
-            instituciones bancarias mediante la infraestructura de Banco de México (CoDi® y SPEI).
+            Los datos se utilizan exclusivamente para administrar tu cuenta, generar mensajes de cobro CoDi® (QR CoDi® y
+            CoDi® al celular) y dar seguimiento al estatus de tus cobros. Para operar el servicio utilizamos encargados
+            de infraestructura y tecnología:
           </p>
+          <ul>
+            <li>
+              <strong>pey® (Koshi, S.A. de C.V.,</strong> con domicilio en Juan Salvador Agraz 65, Santa Fe Cuajimalpa,
+              Cuajimalpa de Morelos, Ciudad de México, C.P. 05348): herramienta tecnológica de integración con CoDi® /
+              Banxico. Ni Praxis ni Koshi reciben, custodian o administran fondos; cada pago se liquida directo entre
+              bancos. Al eliminar tu cuenta en Praxis, el registro de la CLABE en pey® se conserva conforme a sus
+              términos operativos (<code>pey.mx/legal</code>).
+            </li>
+            <li>
+              <strong>Infraestructura en la nube y correo:</strong> Google Cloud Run (cómputo), Turso (almacenamiento de
+              base de datos) y Resend (envío de códigos de verificación y recuperación de PIN por correo).
+            </li>
+          </ul>
 
           <h4>3. Derechos ARCO y revocación del consentimiento</h4>
           <p>
-            Titulares y clientes pueden ejercer sus derechos de <strong>Acceso, Rectificación, Cancelación y
-            Oposición (ARCO)</strong>, así como revocar su consentimiento, solicitando la modificación o baja directa
-            desde la sección de Perfil o escribiendo al responsable del proyecto.
+            Puedes ejercer tus derechos de <strong>Acceso, Rectificación, Cancelación y Oposición (ARCO)</strong> o
+            revocar tu consentimiento editando tus datos o eliminando tu cuenta directamente desde la sección{' '}
+            <strong>Perfil</strong>. Para solicitudes ARCO de clientes pagadores o dudas sobre privacidad, puedes
+            contactar al correo de soporte/privacidad habilitado en tu dominio de operación de Praxis.
           </p>
 
           <p className="db-muted">
-            Nota sobre marcas: CoDi® es marca registrada de Banco de México. Praxis es una aplicación independiente
+            Nota sobre marcas: CoDi® es marca registrada de Banco de México. Praxis es una plataforma independiente
             integrada con el API de pey®.
           </p>
         </div>

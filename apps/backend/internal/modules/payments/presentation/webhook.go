@@ -1,6 +1,7 @@
 package presentation
 
 import (
+	"context"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -12,6 +13,10 @@ import (
 	"time"
 )
 
+// BankAccountUpdater actualiza el estatus CoDi de una cuenta bancaria cuando Pey envía
+// el evento bank.account.updated. Nunca debe loguear ni exponer la CLABE del payload.
+type BankAccountUpdater func(ctx context.Context, bankAccountID, codiStatus string) (bool, error)
+
 type peyWebhookEnvelope struct {
 	Type              string            `json:"type"`
 	Status            string            `json:"status"`
@@ -20,17 +25,24 @@ type peyWebhookEnvelope struct {
 	TransactionID     string            `json:"transactionId"`
 	PaymentLinkID     string            `json:"paymentLinkId"`
 	ClientReferenceID string            `json:"clientReferenceId"`
+	BankAccountID     string            `json:"bankAccountId"`
+	CodiStatus        string            `json:"codiStatus"`
 	Metadata          map[string]string `json:"metadata"`
 }
 
 // PeyWebhook recibe notificaciones firmadas (Standard Webhooks) de api.pey.mx
-// y concilia cobros CoDi QR, CoDi Push y Payment Links de forma idempotente.
+// y concilia cobros CoDi QR, CoDi Push, Payment Links y actualizaciones bank.account.updated
+// de forma idempotente.
 //
 // Con secreto exige firma válida y webhook-timestamp dentro de la tolerancia. Si Pey está
 // activo sin secreto responde 503 a todo: nadie puede marcar cobros como pagados sin firma.
-func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func() time.Time) http.HandlerFunc {
+func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func() time.Time, onBankUpdated ...BankAccountUpdater) http.HandlerFunc {
 	if now == nil {
 		now = time.Now
+	}
+	var bankUpdater BankAccountUpdater
+	if len(onBankUpdated) > 0 {
+		bankUpdater = onBankUpdated[0]
 	}
 	return func(writer http.ResponseWriter, request *http.Request) {
 		if !policy.Accepting() {
@@ -62,6 +74,31 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 		var event peyWebhookEnvelope
 		if err := json.Unmarshal(rawBody, &event); err != nil {
 			writeJSON(writer, http.StatusBadRequest, map[string]string{"message": domain.JSONMessage()})
+			return
+		}
+
+		if event.Type == "bank.account.updated" && bankUpdater != nil {
+			if ledger != nil && webhookID != "" {
+				duplicate, err := ledger.RecordWebhook(webhookID)
+				if err != nil {
+					writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+					return
+				}
+				if duplicate {
+					writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
+					return
+				}
+			}
+			updated, err := bankUpdater(request.Context(), strings.TrimSpace(event.BankAccountID), strings.TrimSpace(event.CodiStatus))
+			if err != nil {
+				writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+				return
+			}
+			if !updated {
+				writeJSON(writer, http.StatusOK, map[string]any{"status": "unmatched", "type": event.Type})
+				return
+			}
+			writeJSON(writer, http.StatusOK, map[string]any{"status": "updated", "type": event.Type})
 			return
 		}
 
@@ -100,7 +137,7 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 			writeJSON(writer, http.StatusOK, map[string]any{"status": "unmatched", "type": event.Type})
 			return
 		}
-		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "payment": domain.Present(settled, now())})
+		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "paymentId": settled.ID})
 	}
 }
 
