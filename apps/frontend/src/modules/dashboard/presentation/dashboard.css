@@ -3883,30 +3883,43 @@
   cursor: not-allowed;
 }
 
-/* Client Picker Bottom Sheet */
+/* Client Picker Centered Modal */
 .v3-sheet-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(15, 23, 42, 0.5);
   z-index: 85;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 16px;
   animation: v3FadeIn 0.15s ease-out;
 }
 
 .v3-sheet {
   width: 100%;
-  max-width: 520px;
+  max-width: 440px;
   background: #ffffff;
-  border-radius: 24px 24px 0 0;
-  padding: 18px 20px calc(22px + env(safe-area-inset-bottom));
+  border-radius: 24px;
+  padding: 20px;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.24);
   display: flex;
   flex-direction: column;
   gap: 8px;
   max-height: 82dvh;
   overflow-y: auto;
-  animation: v3SlideUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: v3ModalPop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes v3ModalPop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .v3-sheet-head {
