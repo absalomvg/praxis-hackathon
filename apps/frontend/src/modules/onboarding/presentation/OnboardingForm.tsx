@@ -32,12 +32,12 @@ interface OnboardingFormProps {
 type Phase = 'edu' | OnboardingStepNumber | 'creating' | 'ready';
 
 const PROFESSION_CHIPS = [
+  'Abarrotes',
   'Electricista',
   'Plomero',
   'Carpintero',
   'Clases particulares',
   'Consultoría',
-  'Técnico A/C',
 ] as const;
 
 export function OnboardingForm({
@@ -493,7 +493,7 @@ export function OnboardingForm({
                         id={`${baseId}-profession`}
                         name="profession"
                         type="text"
-                        placeholder="Ej. Electricista, clases de inglés"
+                        placeholder="Ej. Abarrotes, electricista, clases"
                         value={profession}
                         onChange={(event) => {
                           setProfession(event.target.value);

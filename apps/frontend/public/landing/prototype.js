@@ -664,7 +664,7 @@
               </ol>
             </div>
           </div>
-          <a href="/welcome" class="p-btn-petrol" style="display:flex;align-items:center;justify-content:center">Generar PDF oficial en la app ↗</a>
+          <button type="button" class="p-btn-petrol is-disabled" disabled>Generar PDF · Próximamente en app</button>
         </div>
         ${bottomNavHtml('home')}
         ${menuOverlayHtml()}

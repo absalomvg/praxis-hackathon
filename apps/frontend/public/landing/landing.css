@@ -139,6 +139,14 @@ img {
   transform: scale(0.975);
 }
 
+.btn:disabled,
+.btn.is-disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
 .btn-petrol {
   background: linear-gradient(145deg, #007479 0%, #00585c 100%);
   color: #ffffff;
