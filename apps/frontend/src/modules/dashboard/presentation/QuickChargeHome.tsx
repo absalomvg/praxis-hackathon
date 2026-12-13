@@ -100,10 +100,9 @@ export function QuickChargeHome({
 
   const [inFlow, setInFlow] = useState<boolean>(initialStep === 'amount');
   const [method, setMethod] = useState<CoDiMethod>(initialMethod);
-  const [flows, setFlows] = useState<Record<CoDiMethod, ChargeFlowState>>(() => ({
-    CODI_QR: emptyFlow(initialStep === 'amount' && initialMethod === 'CODI_QR' ? selectedCustomerId : ''),
-    CODI_PUSH: emptyFlow(initialStep === 'amount' && initialMethod === 'CODI_PUSH' ? selectedCustomerId : ''),
-  }));
+  const [flow, setFlow] = useState<ChargeFlowState>(() =>
+    emptyFlow(initialStep === 'amount' ? selectedCustomerId : ''),
+  );
 
   const [sheet, setSheet] = useState<'closed' | 'picker' | 'new-client'>('closed');
   const [newName, setNewName] = useState('');
@@ -115,36 +114,11 @@ export function QuickChargeHome({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const currentFlow = flows[method];
-  const { step: flowStep, amount, concept, payerId, walkInPhone } = currentFlow;
+  const { step: flowStep, amount, concept, payerId, walkInPhone } = flow;
 
-  function patchFlow(patch: Partial<ChargeFlowState>, targetMethod: CoDiMethod = method) {
-    setFlows((prev) => ({
-      ...prev,
-      [targetMethod]: { ...prev[targetMethod], ...patch },
-    }));
+  function patchFlow(patch: Partial<ChargeFlowState>) {
+    setFlow((prev) => ({ ...prev, ...patch }));
   }
-
-  useEffect(() => {
-    if (!inFlow) return;
-    if (flowStep === 'amount') {
-      const timer = window.setTimeout(() => amountInputRef.current?.focus(), 110);
-      return () => window.clearTimeout(timer);
-    }
-    if (flowStep === 'concept') {
-      const timer = window.setTimeout(() => conceptInputRef.current?.focus(), 110);
-      return () => window.clearTimeout(timer);
-    }
-  }, [inFlow, flowStep, method]);
-
-  useEffect(() => {
-    if (sheet === 'closed') return;
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') setSheet('closed');
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [sheet]);
 
   const selectedCustomer = payerId ? customers.find((c) => c.customerId === payerId) : undefined;
   const selectedDetail = selectedCustomer ? customerDetails[selectedCustomer.customerId] : undefined;
@@ -161,10 +135,33 @@ export function QuickChargeHome({
       : mxPhoneDigits(walkInPhone);
 
   const trimmedConcept = concept.trim();
-  const hasOtherDraft = (() => {
-    const other = flows[method === 'CODI_QR' ? 'CODI_PUSH' : 'CODI_QR'];
-    return Boolean(other.amount || other.concept || other.payerId || other.walkInPhone);
-  })();
+  const canSubmitSummary =
+    hasValidAmount && (method === 'CODI_QR' || effectivePhone.length === MX_PHONE_DIGITS);
+
+  useEffect(() => {
+    if (!inFlow) return;
+    if (flowStep === 'amount') {
+      const timer = window.setTimeout(() => amountInputRef.current?.focus(), 110);
+      return () => window.clearTimeout(timer);
+    }
+    if (flowStep === 'concept') {
+      const timer = window.setTimeout(() => conceptInputRef.current?.focus(), 110);
+      return () => window.clearTimeout(timer);
+    }
+    if (flowStep === 'summary' && method === 'CODI_PUSH' && effectivePhone.length < MX_PHONE_DIGITS) {
+      const timer = window.setTimeout(() => phoneInputRef.current?.focus(), 110);
+      return () => window.clearTimeout(timer);
+    }
+  }, [inFlow, flowStep, method, effectivePhone.length]);
+
+  useEffect(() => {
+    if (sheet === 'closed') return;
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSheet('closed');
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sheet]);
 
   const bankStatus = profile.business.codiStatus;
   const bankNotice = !profile.business.bankReady
@@ -178,7 +175,7 @@ export function QuickChargeHome({
   function openFlow(nextMethod: CoDiMethod, customerId?: string) {
     setMethod(nextMethod);
     if (customerId !== undefined) {
-      patchFlow({ payerId: customerId, step: 'amount' }, nextMethod);
+      patchFlow({ payerId: customerId, step: 'amount' });
       if (customerId) onSelectCustomer(customerId);
     }
     setError(null);
@@ -298,7 +295,7 @@ export function QuickChargeHome({
     }
     if (method === 'CODI_PUSH' && effectivePhone.length !== MX_PHONE_DIGITS) {
       setError('Para cobrar por Push al celular ingresa un número de 10 dígitos.');
-      patchFlow({ step: 'client' });
+      phoneInputRef.current?.focus();
       return;
     }
 
@@ -495,7 +492,6 @@ export function QuickChargeHome({
                   onClick={() => handleSwitchMethod('CODI_QR')}
                 >
                   QR CoDi®
-                  {method !== 'CODI_QR' && hasOtherDraft && <span className="v3-switch-dot" aria-hidden="true" />}
                 </button>
                 <button
                   type="button"
@@ -504,7 +500,6 @@ export function QuickChargeHome({
                   onClick={() => handleSwitchMethod('CODI_PUSH')}
                 >
                   Push celular
-                  {method !== 'CODI_PUSH' && hasOtherDraft && <span className="v3-switch-dot" aria-hidden="true" />}
                 </button>
               </div>
 
@@ -529,7 +524,7 @@ export function QuickChargeHome({
             </div>
           </div>
 
-          <div key={`${method}-${flowStep}`} className="v3-amount-body v3-step-panel">
+          <div key={flowStep} className="v3-amount-body v3-step-panel">
             {/* STEP 1: SOLO MONTO EN LETRAS GRANDES */}
             {flowStep === 'amount' && (
               <div className="v3-step-centered">
@@ -751,6 +746,34 @@ export function QuickChargeHome({
                   </dl>
                 </section>
 
+                {needsInlinePhone && (
+                  <div className="v3-field">
+                    <label htmlFor={`${baseId}-summary-push-phone`}>Celular del cliente (10 dígitos)</label>
+                    <div className="v3-input-box">
+                      <span className="v3-prefix" aria-hidden="true">
+                        +52
+                      </span>
+                      <input
+                        ref={phoneInputRef}
+                        id={`${baseId}-summary-push-phone`}
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={12}
+                        placeholder="55 1234 5678"
+                        value={formatMxPhone(mxPhoneDigits(walkInPhone))}
+                        disabled={busy}
+                        onChange={(event) => {
+                          patchFlow({ walkInPhone: mxPhoneDigits(event.target.value) });
+                          setError(null);
+                        }}
+                      />
+                    </div>
+                    <span className="v3-field-hint">
+                      Agrega el celular vinculado a CoDi® para enviar el Push directo a la app de su banco.
+                    </span>
+                  </div>
+                )}
+
                 {method === 'CODI_PUSH' && (
                   <div className="v3-push-info" role="note" aria-label="Cómo funciona el cobro Push CoDi">
                     <span className="v3-push-info-ico" aria-hidden="true">
@@ -811,7 +834,7 @@ export function QuickChargeHome({
               <button
                 type="submit"
                 className="v3-cta-primary"
-                disabled={busy}
+                disabled={!canSubmitSummary || busy}
                 aria-busy={busy}
               >
                 {busy
