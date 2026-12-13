@@ -274,3 +274,11 @@ export function ArrowsSwapIcon() {
     </svg>
   );
 }
+
+export function FilterIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M4 6h16M7 12h10M10 18h4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

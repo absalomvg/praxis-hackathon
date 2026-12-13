@@ -8,7 +8,6 @@ import type {
   DashboardCustomersDto,
   DashboardProfileDto,
   DashboardSummaryDto,
-  DashboardTrendDto,
   VendorClientDto,
   ManualPaymentMethod,
   UpdateDashboardChargeRequest,
@@ -139,7 +138,6 @@ export function DashboardWorkspace({
 
   const [profile, setProfile] = useState<DashboardProfileDto | null>(null);
   const [summary, setSummary] = useState<DashboardSummaryDto | null>(null);
-  const [trend, setTrend] = useState<DashboardTrendDto | null>(null);
   const [allCharges, setAllCharges] = useState<DashboardChargeDto[]>([]);
   const [charges, setCharges] = useState<DashboardChargesDto | null>(null);
   const [activity, setActivity] = useState<DashboardActivityDto | null>(null);
@@ -205,10 +203,9 @@ export function DashboardWorkspace({
     const { signal } = controller;
 
     async function loadWorkspace() {
-      const [nextProfile, nextSummary, nextTrend, everyCharge, nextClients, nextArchived, nextCustomers, nextActivity, nextGroups, nextSchedules] = await Promise.all([
+      const [nextProfile, nextSummary, everyCharge, nextClients, nextArchived, nextCustomers, nextActivity, nextGroups, nextSchedules] = await Promise.all([
         gateway.profile(contractorId, signal),
         gateway.summary(contractorId, {}, signal),
-        gateway.trend(contractorId, {}, signal),
         gateway.charges(contractorId, {}, signal),
         customersDirectory.list(contractorId, signal),
         customersDirectory.listArchived(contractorId, signal),
@@ -221,7 +218,6 @@ export function DashboardWorkspace({
 
       setProfile(nextProfile);
       setSummary(nextSummary);
-      setTrend(nextTrend);
       setAllCharges(everyCharge.charges);
       setCharges((current) => current ?? everyCharge);
       setActivity(nextActivity);
@@ -1176,7 +1172,6 @@ export function DashboardWorkspace({
           <PaymentsListView
             charges={charges}
             summary={summary}
-            trend={trend}
             filter={filter}
             filterCounts={filterCounts}
             search={search}
@@ -1184,7 +1179,6 @@ export function DashboardWorkspace({
             onSearchChange={setSearch}
             onOpenAction={openActionModal}
             onOpenCharge={(charge) => void handleReopenCharge(charge)}
-            onCreatePayment={() => navigateTo('charge')}
             highlightedChargeId={highlightedChargeId}
             activityItems={activity?.items ?? []}
             activityNextCursor={activity?.nextCursor ?? null}

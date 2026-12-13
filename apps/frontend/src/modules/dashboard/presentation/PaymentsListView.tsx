@@ -1,11 +1,10 @@
-import { Fragment, type JSX } from 'react';
+import { Fragment, useState, type JSX } from 'react';
 import type {
   ActivityItemDto,
   DashboardChargeDetailDto,
   DashboardChargeDto,
   DashboardChargesDto,
   DashboardSummaryDto,
-  DashboardTrendDto,
 } from '@platform/contracts';
 import {
   CHARGE_BADGE_LABELS,
@@ -19,14 +18,13 @@ import {
   type ChargeBadge,
   type ChargeFilter,
 } from '../domain/dashboard';
-import { BellIcon, CheckIcon, EditIcon, PlusIcon, QrCodeIcon, XIcon } from './DashboardIcons';
+import { BellIcon, CheckIcon, EditIcon, FilterIcon, QrCodeIcon, XIcon } from './DashboardIcons';
 
 export type ChargeActionKind = 'reminder' | 'payment' | 'cancel' | 'edit';
 
 interface PaymentsListViewProps {
   readonly charges: DashboardChargesDto;
   readonly summary?: DashboardSummaryDto | null;
-  readonly trend?: DashboardTrendDto | null;
   readonly filter: ChargeFilter;
   readonly filterCounts: Record<ChargeFilter, number>;
   readonly search: string;
@@ -34,7 +32,6 @@ interface PaymentsListViewProps {
   readonly onSearchChange: (next: string) => void;
   readonly onOpenAction: (kind: ChargeActionKind, charge: DashboardChargeDto) => void;
   readonly onOpenCharge?: (charge: DashboardChargeDto) => void;
-  readonly onCreatePayment: () => void;
   /** Row to highlight, e.g. the charge just created. */
   readonly highlightedChargeId?: string | null;
   readonly activityItems: readonly ActivityItemDto[];
@@ -87,7 +84,6 @@ function privateMeta(charge: DashboardChargeDto): string | null {
 export function PaymentsListView({
   charges,
   summary,
-  trend,
   filter,
   filterCounts,
   search,
@@ -95,7 +91,6 @@ export function PaymentsListView({
   onSearchChange,
   onOpenAction,
   onOpenCharge,
-  onCreatePayment,
   highlightedChargeId,
   activityItems,
   activityNextCursor,
@@ -107,6 +102,7 @@ export function PaymentsListView({
   historyLoading,
   onOpenHistory,
 }: PaymentsListViewProps) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   /** Direct 1-tap Reminder + Mark Paid for pending charges; Edit/Cancel in "⋯". */
   function renderActions(charge: DashboardChargeDto) {
     const canOpenEdit = (['concept', 'dueDate', 'amountCents', 'note', 'tags'] as const).some((field) => canEdit(charge, field));
@@ -197,24 +193,13 @@ export function PaymentsListView({
     );
   }
 
-  const trendMax =
-    trend && trend.buckets.length > 0
-      ? Math.max(1, ...trend.buckets.map((bucket) => Math.max(bucket.collectedCents, bucket.issuedCents)))
-      : 1;
+  const hasNoCharges = filterCounts.all === 0 && charges.charges.length === 0 && activityItems.length === 0;
+  const activeFilterLabel = filter !== 'all' ? CHARGE_FILTERS.find((item) => item.id === filter)?.label : null;
 
   return (
     <div className="db-stack">
       <div className="db-section-header">
-        <div>
-          <h2>Movimientos y balance</h2>
-          <p className="db-muted">
-            {charges.totals.count} {charges.totals.count === 1 ? 'cobro' : 'cobros'} · {formatMxnCents(charges.totals.amountCents)}
-          </p>
-        </div>
-        <button type="button" className="db-btn-accent" onClick={onCreatePayment}>
-          <PlusIcon />
-          <span>Nuevo cobro</span>
-        </button>
+        <h2>Movimientos y balance</h2>
       </div>
 
       {summary && (
@@ -238,42 +223,68 @@ export function PaymentsListView({
               </small>
             </div>
           </div>
+        </section>
+      )}
 
-          {trend && trend.buckets.length > 0 && (
-            <div className="v2-trend" aria-label="Cobrado frente a solicitado en el periodo">
-              <div className="v2-trend-head">
-                <span className="v2-kpi-eyebrow">COBRADO VS. SOLICITADO</span>
-                <span className="v2-trend-legend">
-                  <span className="v2-trend-key is-collected">Cobrado</span>
-                  <span className="v2-trend-key is-issued">Solicitado</span>
-                </span>
-              </div>
-              <div className="v2-trend-bars">
-                {trend.buckets.map((bucket) => (
-                  <div
-                    key={`${bucket.start}-${bucket.end}`}
-                    className="v2-trend-col"
-                    title={`${bucket.start}: cobrado ${formatMxnCents(bucket.collectedCents)}, solicitado ${formatMxnCents(bucket.issuedCents)}`}
-                  >
-                    <span
-                      className="v2-trend-bar is-collected"
-                      style={{ height: `${Math.max((bucket.collectedCents / trendMax) * 100, bucket.collectedCents > 0 ? 4 : 0)}%` }}
-                    />
-                    <span
-                      className="v2-trend-bar is-issued"
-                      style={{ height: `${Math.max((bucket.issuedCents / trendMax) * 100, bucket.issuedCents > 0 ? 4 : 0)}%` }}
-                    />
-                  </div>
+      {(activityItems.length > 0 || hasNoCharges) && (
+        <section className="db-card db-stack" aria-label="Movimientos recientes">
+          <h3>Movimientos recientes</h3>
+          {activityItems.length > 0 ? (
+            <>
+              <ul className="v2-activity-list">
+                {activityItems.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" className="v2-activity-row" onClick={() => onOpenHistory(item.chargeId)}>
+                      <span>
+                        <strong>{ACTIVITY_LABELS[item.type]}</strong> · {item.customerName} · {item.concept}
+                      </span>
+                      <span className="db-muted tabular">
+                        {formatMxnCents(item.amountCents)} · {formatInstant(item.occurredAt)}
+                      </span>
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
+              {activityNextCursor && (
+                <button type="button" className="db-btn-secondary" disabled={activityLoadingMore} onClick={onLoadMoreActivity}>
+                  {activityLoadingMore ? 'Cargando…' : 'Cargar más movimientos'}
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="v3-empty-inline">
+              <strong>Aún no tienes cobros</strong>
+              <p className="db-muted">Crea tu primer cobro y aparecerá aquí con su estatus.</p>
             </div>
           )}
         </section>
       )}
 
       <section className="db-card db-stack" aria-label="Listado de cobros">
-        <div className="db-section-header">
-          <div className="db-filter-row" role="group" aria-label="Filtrar pagos por estatus">
+        <div className="v3-filter-toolbar">
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => onSearchChange(event.target.value)}
+            placeholder="Buscar cliente o concepto..."
+            aria-label="Buscar pagos"
+            className="db-search-input v3-filter-search"
+          />
+          <button
+            type="button"
+            className={`v3-filter-toggle${filtersOpen || activeFilterLabel ? ' is-active' : ''}`}
+            aria-expanded={filtersOpen}
+            aria-controls="charges-filter-panel"
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <FilterIcon />
+            <span>Filtros</span>
+            {activeFilterLabel && <span className="v3-filter-badge">{activeFilterLabel}</span>}
+          </button>
+        </div>
+
+        {filtersOpen && (
+          <div id="charges-filter-panel" className="db-filter-row v3-filter-drawer" role="group" aria-label="Filtrar pagos por estatus">
             {CHARGE_FILTERS.map(({ id, label }) => (
               <button
                 key={id}
@@ -286,28 +297,12 @@ export function PaymentsListView({
               </button>
             ))}
           </div>
+        )}
 
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Buscar cliente o concepto..."
-            aria-label="Buscar pagos"
-            className="db-search-input"
-          />
-        </div>
-
-        {filterCounts.all === 0 ? (
-          <div className="db-empty-state">
-            <strong>Aún no tienes cobros</strong>
-            <p className="db-muted">Crea tu primer cobro y aparecerá aquí con su estatus.</p>
-            <button type="button" className="db-btn-accent" onClick={onCreatePayment}>
-              <PlusIcon />
-              <span>Crear mi primer cobro</span>
-            </button>
-          </div>
-        ) : charges.charges.length === 0 ? (
-          <p className="db-muted">No hay cobros que coincidan con este estatus o búsqueda.</p>
+        {charges.charges.length === 0 ? (
+          !hasNoCharges ? (
+            <p className="db-muted">No hay cobros que coincidan con este estatus o búsqueda.</p>
+          ) : null
         ) : (
           <>
             {/* Mobile-first Cards (< 768px) */}
@@ -352,28 +347,28 @@ export function PaymentsListView({
                     const badge = chargeBadge(charge);
                     return (
                       <Fragment key={charge.chargeId}>
-                      <tr className={charge.chargeId === highlightedChargeId ? 'is-new' : undefined}>
-                        <td>
-                          <strong>{charge.customerName}</strong>
-                        </td>
-                        <td>
-                          {charge.concept}
-                          {privateMeta(charge) && <div className="db-muted">{privateMeta(charge)}</div>}
-                        </td>
-                        <td className="text-right tabular">
-                          <strong>{formatMxnCents(charge.amountCents)}</strong>
-                        </td>
-                        <td>
-                          <span className={`db-badge ${BADGE_CLASS[badge]}`}>{CHARGE_BADGE_LABELS[badge]}</span>
-                          <div className="db-muted">{statusDetail(charge)}</div>
-                        </td>
-                        <td className="text-right">{renderActions(charge)}</td>
-                      </tr>
-                      {historyChargeId === charge.chargeId && (
-                        <tr>
-                          <td colSpan={5}>{renderHistory()}</td>
+                        <tr className={charge.chargeId === highlightedChargeId ? 'is-new' : undefined}>
+                          <td>
+                            <strong>{charge.customerName}</strong>
+                          </td>
+                          <td>
+                            {charge.concept}
+                            {privateMeta(charge) && <div className="db-muted">{privateMeta(charge)}</div>}
+                          </td>
+                          <td className="text-right tabular">
+                            <strong>{formatMxnCents(charge.amountCents)}</strong>
+                          </td>
+                          <td>
+                            <span className={`db-badge ${BADGE_CLASS[badge]}`}>{CHARGE_BADGE_LABELS[badge]}</span>
+                            <div className="db-muted">{statusDetail(charge)}</div>
+                          </td>
+                          <td className="text-right">{renderActions(charge)}</td>
                         </tr>
-                      )}
+                        {historyChargeId === charge.chargeId && (
+                          <tr>
+                            <td colSpan={5}>{renderHistory()}</td>
+                          </tr>
+                        )}
                       </Fragment>
                     );
                   })}
@@ -381,33 +376,6 @@ export function PaymentsListView({
               </table>
             </div>
           </>
-        )}
-      </section>
-
-      <section className="db-card db-stack" aria-label="Movimientos recientes">
-        <h3>Movimientos recientes</h3>
-        {activityItems.length === 0 ? (
-          <p className="db-muted">Aún no hay movimientos registrados.</p>
-        ) : (
-          <ul className="v2-activity-list">
-            {activityItems.map((item) => (
-              <li key={item.id}>
-                <button type="button" className="v2-activity-row" onClick={() => onOpenHistory(item.chargeId)}>
-                  <span>
-                    <strong>{ACTIVITY_LABELS[item.type]}</strong> · {item.customerName} · {item.concept}
-                  </span>
-                  <span className="db-muted tabular">
-                    {formatMxnCents(item.amountCents)} · {formatInstant(item.occurredAt)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {activityNextCursor && (
-          <button type="button" className="db-btn-secondary" disabled={activityLoadingMore} onClick={onLoadMoreActivity}>
-            {activityLoadingMore ? 'Cargando…' : 'Cargar más movimientos'}
-          </button>
         )}
       </section>
     </div>
