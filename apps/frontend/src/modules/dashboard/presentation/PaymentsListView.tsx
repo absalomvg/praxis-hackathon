@@ -226,41 +226,9 @@ export function PaymentsListView({
         </section>
       )}
 
-      {(activityItems.length > 0 || hasNoCharges) && (
-        <section className="db-card db-stack" aria-label="Movimientos recientes">
-          <h3>Movimientos recientes</h3>
-          {activityItems.length > 0 ? (
-            <>
-              <ul className="v2-activity-list">
-                {activityItems.map((item) => (
-                  <li key={item.id}>
-                    <button type="button" className="v2-activity-row" onClick={() => onOpenHistory(item.chargeId)}>
-                      <span>
-                        <strong>{ACTIVITY_LABELS[item.type]}</strong> · {item.customerName} · {item.concept}
-                      </span>
-                      <span className="db-muted tabular">
-                        {formatMxnCents(item.amountCents)} · {formatInstant(item.occurredAt)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {activityNextCursor && (
-                <button type="button" className="db-btn-secondary" disabled={activityLoadingMore} onClick={onLoadMoreActivity}>
-                  {activityLoadingMore ? 'Cargando…' : 'Cargar más movimientos'}
-                </button>
-              )}
-            </>
-          ) : (
-            <div className="v3-empty-inline">
-              <strong>Aún no tienes cobros</strong>
-              <p className="db-muted">Crea tu primer cobro y aparecerá aquí con su estatus.</p>
-            </div>
-          )}
-        </section>
-      )}
+      <section className="db-card db-stack" aria-label="Movimientos recientes">
+        <h3>Movimientos recientes</h3>
 
-      <section className="db-card db-stack" aria-label="Listado de cobros">
         <div className="v3-filter-toolbar">
           <input
             type="search"
@@ -299,10 +267,13 @@ export function PaymentsListView({
           </div>
         )}
 
-        {charges.charges.length === 0 ? (
-          !hasNoCharges ? (
-            <p className="db-muted">No hay cobros que coincidan con este estatus o búsqueda.</p>
-          ) : null
+        {hasNoCharges ? (
+          <div className="v3-empty-inline">
+            <strong>Aún no tienes cobros</strong>
+            <p className="db-muted">Crea tu primer cobro y aparecerá aquí con su estatus.</p>
+          </div>
+        ) : charges.charges.length === 0 ? (
+          <p className="db-muted">No hay cobros que coincidan con este estatus o búsqueda.</p>
         ) : (
           <>
             {/* Mobile-first Cards (< 768px) */}
@@ -376,6 +347,31 @@ export function PaymentsListView({
               </table>
             </div>
           </>
+        )}
+
+        {activityItems.length > 0 && (
+          <div className="v3-activity-sub">
+            <h4 className="v3-activity-subhead">Actividad reciente</h4>
+            <ul className="v2-activity-list">
+              {activityItems.map((item) => (
+                <li key={item.id}>
+                  <button type="button" className="v2-activity-row" onClick={() => onOpenHistory(item.chargeId)}>
+                    <span>
+                      <strong>{ACTIVITY_LABELS[item.type]}</strong> · {item.customerName} · {item.concept}
+                    </span>
+                    <span className="db-muted tabular">
+                      {formatMxnCents(item.amountCents)} · {formatInstant(item.occurredAt)}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {activityNextCursor && (
+              <button type="button" className="db-btn-secondary" disabled={activityLoadingMore} onClick={onLoadMoreActivity}>
+                {activityLoadingMore ? 'Cargando…' : 'Cargar más movimientos'}
+              </button>
+            )}
+          </div>
         )}
       </section>
     </div>

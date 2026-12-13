@@ -3858,6 +3858,24 @@
   animation: v3ScreenEnter 0.18s ease-out;
 }
 
+.v3-activity-sub {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--db-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v3-activity-subhead {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--db-ink-muted);
+}
+
 /* POSTER QR VIEW & US-LETTER PDF PREVIEW */
 .v3-poster-wrap {
   max-width: 540px;
