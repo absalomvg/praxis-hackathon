@@ -34,12 +34,21 @@ func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 
 		cleaned := strings.TrimPrefix(path.Clean("/"+request.URL.Path), "/")
 		if cleaned != "" && fs.ValidPath(cleaned) {
-			if info, err := fs.Stat(fsys, cleaned); err == nil && !info.IsDir() {
-				if strings.HasPrefix(cleaned, "assets/") {
-					writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			if info, err := fs.Stat(fsys, cleaned); err == nil {
+				if !info.IsDir() {
+					if strings.HasPrefix(cleaned, "assets/") {
+						writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					}
+					fileServer.ServeHTTP(writer, request)
+					return
 				}
-				fileServer.ServeHTTP(writer, request)
-				return
+				subIndex := path.Join(cleaned, "index.html")
+				if subBytes, subErr := fs.ReadFile(fsys, subIndex); subErr == nil {
+					writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+					writer.Header().Set("Cache-Control", "no-cache")
+					http.ServeContent(writer, request, "index.html", time.Time{}, bytes.NewReader(subBytes))
+					return
+				}
 			}
 			if isMissingStaticAsset(cleaned) {
 				http.NotFound(writer, request)
