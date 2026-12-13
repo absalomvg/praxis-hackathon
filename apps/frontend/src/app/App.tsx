@@ -6,7 +6,6 @@ import {
   VerifyEmailScreen,
   WelcomeIntroScreen,
   authGateway,
-  hasSeenIntro,
   type Account,
   type AuthConfig,
 } from '../modules/auth';
@@ -43,7 +42,7 @@ function resolveRoute(route: Route, auth: AuthState, config: AuthConfig): string
     ) {
       return null;
     }
-    return hasSeenIntro() ? ROUTES.login : ROUTES.welcome;
+    return ROUTES.welcome;
   }
 
   const { account } = auth;
@@ -119,13 +118,13 @@ export function App() {
       /* Clear client state even if server logout fails. */
     }
     setAuth({ status: 'anonymous' });
-    navigate(ROUTES.login);
+    navigate(ROUTES.welcome);
   }, []);
 
   async function handleDeleteAccount() {
     await authGateway.deleteAccount();
     setAuth({ status: 'anonymous' });
-    navigate(ROUTES.login);
+    navigate(ROUTES.welcome);
   }
 
   const handleOnboardingOrDashboardAuthFailure = useCallback(async () => {
@@ -133,7 +132,7 @@ export function App() {
       const account = await authGateway.session();
       if (!account) {
         setAuth({ status: 'anonymous' });
-        navigate(ROUTES.login, { replace: true });
+        navigate(ROUTES.welcome, { replace: true });
         return;
       }
       setAuth({ status: 'signedIn', account });
@@ -212,7 +211,7 @@ export function App() {
         </main>
       );
     case 'verifyEmail':
-      if (auth.status !== 'signedIn') return <Redirect to={ROUTES.login} />;
+      if (auth.status !== 'signedIn') return <Redirect to={ROUTES.welcome} />;
       return (
         <main className="app-flow-main">
           <VerifyEmailScreen
@@ -231,7 +230,7 @@ export function App() {
         </main>
       );
     case 'onboarding':
-      if (auth.status !== 'signedIn') return <Redirect to={ROUTES.login} />;
+      if (auth.status !== 'signedIn') return <Redirect to={ROUTES.welcome} />;
       return (
         <main className="app-flow-main">
           <OnboardingForm
@@ -246,7 +245,7 @@ export function App() {
         </main>
       );
     case 'dashboard':
-      if (auth.status !== 'signedIn') return <Redirect to={ROUTES.login} />;
+      if (auth.status !== 'signedIn') return <Redirect to={ROUTES.welcome} />;
       return (
         <main>
           <DashboardWorkspace
@@ -288,6 +287,6 @@ export function App() {
       );
     case 'root':
     case 'notFound':
-      return <Redirect to={ROUTES.login} />;
+      return <Redirect to={ROUTES.welcome} />;
   }
 }
