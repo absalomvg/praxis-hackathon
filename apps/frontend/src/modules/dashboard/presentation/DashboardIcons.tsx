@@ -159,8 +159,8 @@ export function CodiQrGraphic() {
       <rect x="52" y="24" width="14" height="8" fill="#151d2d" />
       <rect x="10" y="50" width="8" height="16" fill="#151d2d" />
       <rect x="24" y="54" width="16" height="8" fill="#151d2d" />
-      <rect x="48" y="48" width="24" height="24" rx="4" fill="#065f46" />
-      <path d="M55 60l4 4 7-8" fill="none" stroke="#9bea73" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="48" y="48" width="24" height="24" rx="4" fill="#0b111f" />
+      <path d="M55 60l4 4 7-8" fill="none" stroke="#07b2d2" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       <rect x="80" y="52" width="12" height="8" fill="#151d2d" />
       <rect x="98" y="52" width="14" height="8" fill="#151d2d" />
       <rect x="80" y="66" width="22" height="8" fill="#151d2d" />

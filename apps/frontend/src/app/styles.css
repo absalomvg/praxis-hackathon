@@ -1,7 +1,7 @@
 body {
   margin: 0;
-  background: #f4f8f9;
-  color: #0f172a;
+  background: #f4f8fb;
+  color: #0b111f;
   font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
 }
@@ -82,7 +82,7 @@ section + section {
 
 .app-topbar-btn {
   background: #fff;
-  color: #0f172a;
+  color: #0b111f;
   border: 1.5px solid #64748b;
   font-size: 0.85rem;
   font-weight: 600;
@@ -90,12 +90,12 @@ section + section {
 
 .app-topbar-btn:hover {
   background: #f8fafc;
-  border-color: #0f172a;
+  border-color: #0b111f;
 }
 
 .app-topbar-link {
   background: transparent;
-  color: #1d4ed8;
+  color: #4f46e5;
   font-size: 0.85rem;
   font-weight: 700;
   text-decoration: underline;
@@ -157,7 +157,7 @@ section + section {
 .form-field select:focus-visible,
 .form-field textarea:focus-visible,
 button:focus-visible {
-  outline: 3px solid #1d4ed8;
+  outline: 3px solid #4f46e5;
   outline-offset: 2px;
 }
 
@@ -186,7 +186,7 @@ button:disabled {
 }
 
 .masked-input:focus-within {
-  outline: 3px solid #1d4ed8;
+  outline: 3px solid #4f46e5;
   outline-offset: 2px;
 }
 

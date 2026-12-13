@@ -5,14 +5,15 @@
 
 .flow-stage {
   --flow-bg: #ffffff;
-  --flow-bg-muted: #f4f8f9;
-  --flow-ink: #0f172a;
+  --flow-bg-muted: #f4f8fb;
+  --flow-ink: #0b111f;
   --flow-ink-muted: #475569;
   --flow-border: #cbd5e1;
   --flow-border-strong: #64748b;
-  --flow-focus: #1d4ed8;
-  --flow-accent: #9bea73;
-  --flow-accent-ink: #102a04;
+  --flow-focus: #4f46e5;
+  --flow-accent: #07b2d2;
+  --flow-accent-ink: #0b111f;
+  --flow-indigo: #6264ef;
   --flow-success: #065f46;
   --flow-success-bg: #ecfdf5;
   --flow-success-border: #a7f3d0;
@@ -81,7 +82,7 @@
  * WELCOME INTRO (3 crossfade photos · plays once · unlocks Comenzar)
  * ========================================================================== */
 .flow-welcome {
-  background: #0f172a;
+  background: #0b111f;
   color: #ffffff;
   isolation: isolate;
 }
@@ -185,9 +186,9 @@
   letter-spacing: 0.04em;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(155, 234, 115, 0.2);
-  color: var(--flow-accent);
-  border: 1px solid rgba(155, 234, 115, 0.45);
+  background: rgba(7, 178, 210, 0.18);
+  color: #22d3ee;
+  border: 1px solid rgba(7, 178, 210, 0.45);
 }
 
 .flow-welcome-copy h1 {
@@ -238,7 +239,7 @@
 }
 
 .flow-cta-accent.is-ready-pop {
-  box-shadow: 0 8px 24px rgba(155, 234, 115, 0.38);
+  box-shadow: 0 8px 24px rgba(7, 178, 210, 0.42);
   animation: flowReadyPop 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 

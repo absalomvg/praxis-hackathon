@@ -47,7 +47,7 @@ export function PosterQrView({
         const dataUrl = await QRCode.toDataURL(posterQr.qrString, {
           width: 560,
           margin: 2,
-          color: { dark: '#0f172a', light: '#ffffff' },
+          color: { dark: '#0b111f', light: '#ffffff' },
         });
         if (active) setQrImageUrl(dataUrl);
       } catch {
