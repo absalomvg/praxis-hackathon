@@ -3816,6 +3816,17 @@
   border-color: var(--db-focus);
 }
 
+.v3-input-box.is-error {
+  border-color: #dc2626;
+  background: #fef2f2;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.14);
+}
+
+.v3-input-box.is-error:focus-within {
+  outline: 3px solid rgba(220, 38, 38, 0.35);
+  border-color: #dc2626;
+}
+
 .v3-input-box input {
   flex: 1;
   min-width: 0;
@@ -3826,6 +3837,10 @@
   color: var(--db-ink);
   outline: none;
   padding: 10px 0;
+}
+
+.v3-input-box input:focus-visible {
+  outline: none;
 }
 
 .v3-prefix {
@@ -3858,11 +3873,12 @@
   transition: opacity 0.16s ease, transform 0.12s ease;
 }
 
-.v3-cta-primary:active:not(:disabled) {
+.v3-cta-primary:active:not(:disabled):not(.is-disabled) {
   transform: scale(0.985);
 }
 
-.v3-cta-primary:disabled {
+.v3-cta-primary:disabled,
+.v3-cta-primary.is-disabled {
   opacity: 0.38;
   cursor: not-allowed;
 }

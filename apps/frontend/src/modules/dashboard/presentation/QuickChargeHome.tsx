@@ -113,8 +113,12 @@ export function QuickChargeHome({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [phoneErrorVisible, setPhoneErrorVisible] = useState(false);
 
   const { step: flowStep, amount, concept, payerId, walkInPhone } = flow;
+
+  const PHONE_REQUIRED_MESSAGE =
+    'Ingresa el celular de 10 dígitos de tu cliente para enviar el Push CoDi®.';
 
   function patchFlow(patch: Partial<ChargeFlowState>) {
     setFlow((prev) => ({ ...prev, ...patch }));
@@ -135,8 +139,11 @@ export function QuickChargeHome({
       : mxPhoneDigits(walkInPhone);
 
   const trimmedConcept = concept.trim();
+  const canContinueClient = method === 'CODI_QR' || effectivePhone.length === MX_PHONE_DIGITS;
   const canSubmitSummary =
     hasValidAmount && (method === 'CODI_QR' || effectivePhone.length === MX_PHONE_DIGITS);
+  const showInlinePhoneError =
+    needsInlinePhone && phoneErrorVisible && effectivePhone.length < MX_PHONE_DIGITS;
 
   useEffect(() => {
     if (!inFlow) return;
@@ -148,11 +155,15 @@ export function QuickChargeHome({
       const timer = window.setTimeout(() => conceptInputRef.current?.focus(), 110);
       return () => window.clearTimeout(timer);
     }
+    if (flowStep === 'client' && needsInlinePhone) {
+      const timer = window.setTimeout(() => phoneInputRef.current?.focus(), 110);
+      return () => window.clearTimeout(timer);
+    }
     if (flowStep === 'summary' && method === 'CODI_PUSH' && effectivePhone.length < MX_PHONE_DIGITS) {
       const timer = window.setTimeout(() => phoneInputRef.current?.focus(), 110);
       return () => window.clearTimeout(timer);
     }
-  }, [inFlow, flowStep, method, effectivePhone.length]);
+  }, [inFlow, flowStep, method, needsInlinePhone, effectivePhone.length]);
 
   useEffect(() => {
     if (sheet === 'closed') return;
@@ -179,6 +190,7 @@ export function QuickChargeHome({
       if (customerId) onSelectCustomer(customerId);
     }
     setError(null);
+    setPhoneErrorVisible(false);
     setInFlow(true);
   }
 
@@ -186,11 +198,13 @@ export function QuickChargeHome({
     if (busy || nextMethod === method) return;
     setMethod(nextMethod);
     setError(null);
+    setPhoneErrorVisible(false);
   }
 
   function handleBackStep() {
     if (busy) return;
     setError(null);
+    setPhoneErrorVisible(false);
     if (flowStep === 'amount') {
       setInFlow(false);
       return;
@@ -203,6 +217,7 @@ export function QuickChargeHome({
   function handleCancelFlow() {
     if (busy) return;
     setError(null);
+    setPhoneErrorVisible(false);
     patchFlow(emptyFlow());
     setInFlow(false);
   }
@@ -231,13 +246,19 @@ export function QuickChargeHome({
     patchFlow({ step: 'client' });
   }
 
+  function triggerPhoneRequiredFeedback() {
+    setPhoneErrorVisible(true);
+    setError(PHONE_REQUIRED_MESSAGE);
+  }
+
   function handleAdvanceFromClient() {
-    if (method === 'CODI_PUSH' && effectivePhone.length !== MX_PHONE_DIGITS) {
-      setError('Ingresa el celular de 10 dígitos de tu cliente para enviar el Push CoDi®.');
+    if (!canContinueClient) {
+      triggerPhoneRequiredFeedback();
       phoneInputRef.current?.focus();
       return;
     }
     setError(null);
+    setPhoneErrorVisible(false);
     patchFlow({ step: 'summary' });
   }
 
@@ -270,6 +291,7 @@ export function QuickChargeHome({
       setNewPhone('');
       setNewEmail('');
       setSheet('closed');
+      setPhoneErrorVisible(false);
       setError(null);
       if (!inFlow) {
         patchFlow({ payerId: created.customerId, step: 'amount' });
@@ -294,7 +316,7 @@ export function QuickChargeHome({
       return;
     }
     if (method === 'CODI_PUSH' && effectivePhone.length !== MX_PHONE_DIGITS) {
-      setError('Para cobrar por Push al celular ingresa un número de 10 dígitos.');
+      triggerPhoneRequiredFeedback();
       phoneInputRef.current?.focus();
       return;
     }
@@ -524,7 +546,20 @@ export function QuickChargeHome({
             </div>
           </div>
 
-          <div key={flowStep} className="v3-amount-body v3-step-panel">
+          <div
+            key={flowStep}
+            className="v3-amount-body v3-step-panel"
+            onClick={(event) => {
+              if (
+                flowStep === 'client' &&
+                needsInlinePhone &&
+                effectivePhone.length < MX_PHONE_DIGITS &&
+                !(event.target instanceof HTMLElement && event.target.closest('button, input, label, a'))
+              ) {
+                triggerPhoneRequiredFeedback();
+              }
+            }}
+          >
             {/* STEP 1: SOLO MONTO EN LETRAS GRANDES */}
             {flowStep === 'amount' && (
               <div className="v3-step-centered">
@@ -679,7 +714,7 @@ export function QuickChargeHome({
                   {needsInlinePhone && (
                     <div className="v3-field">
                       <label htmlFor={`${baseId}-push-phone`}>Celular del cliente (10 dígitos)</label>
-                      <div className="v3-input-box">
+                      <div className={`v3-input-box${showInlinePhoneError ? ' is-error' : ''}`}>
                         <span className="v3-prefix" aria-hidden="true">
                           +52
                         </span>
@@ -690,11 +725,27 @@ export function QuickChargeHome({
                           inputMode="numeric"
                           maxLength={12}
                           placeholder="55 1234 5678"
+                          aria-invalid={showInlinePhoneError}
                           value={formatMxPhone(mxPhoneDigits(walkInPhone))}
                           disabled={busy}
+                          onBlur={(event) => {
+                            const nextTarget = event.relatedTarget;
+                            const staysInsideSafeAction =
+                              nextTarget instanceof HTMLElement &&
+                              Boolean(nextTarget.closest('.v3-payer-strip, .v3-flow-header, .v3-flow-recap'));
+                            if (!staysInsideSafeAction && effectivePhone.length < MX_PHONE_DIGITS) {
+                              triggerPhoneRequiredFeedback();
+                            }
+                          }}
                           onChange={(event) => {
-                            patchFlow({ walkInPhone: mxPhoneDigits(event.target.value) });
-                            setError(null);
+                            const digits = mxPhoneDigits(event.target.value);
+                            patchFlow({ walkInPhone: digits });
+                            if (digits.length === MX_PHONE_DIGITS) {
+                              setPhoneErrorVisible(false);
+                              setError(null);
+                            } else if (error) {
+                              setError(null);
+                            }
                           }}
                         />
                       </div>
@@ -749,7 +800,7 @@ export function QuickChargeHome({
                 {needsInlinePhone && (
                   <div className="v3-field">
                     <label htmlFor={`${baseId}-summary-push-phone`}>Celular del cliente (10 dígitos)</label>
-                    <div className="v3-input-box">
+                    <div className={`v3-input-box${showInlinePhoneError ? ' is-error' : ''}`}>
                       <span className="v3-prefix" aria-hidden="true">
                         +52
                       </span>
@@ -760,11 +811,27 @@ export function QuickChargeHome({
                         inputMode="numeric"
                         maxLength={12}
                         placeholder="55 1234 5678"
+                        aria-invalid={showInlinePhoneError}
                         value={formatMxPhone(mxPhoneDigits(walkInPhone))}
                         disabled={busy}
+                        onBlur={(event) => {
+                          const nextTarget = event.relatedTarget;
+                          const staysInsideSafeAction =
+                            nextTarget instanceof HTMLElement &&
+                            Boolean(nextTarget.closest('.v3-flow-header'));
+                          if (!staysInsideSafeAction && effectivePhone.length < MX_PHONE_DIGITS) {
+                            triggerPhoneRequiredFeedback();
+                          }
+                        }}
                         onChange={(event) => {
-                          patchFlow({ walkInPhone: mxPhoneDigits(event.target.value) });
-                          setError(null);
+                          const digits = mxPhoneDigits(event.target.value);
+                          patchFlow({ walkInPhone: digits });
+                          if (digits.length === MX_PHONE_DIGITS) {
+                            setPhoneErrorVisible(false);
+                            setError(null);
+                          } else if (error) {
+                            setError(null);
+                          }
                         }}
                       />
                     </div>
@@ -823,8 +890,9 @@ export function QuickChargeHome({
             {flowStep === 'client' && (
               <button
                 type="submit"
-                className="v3-cta-primary"
+                className={`v3-cta-primary${!canContinueClient ? ' is-disabled' : ''}`}
                 disabled={busy}
+                aria-disabled={!canContinueClient || busy}
               >
                 Continuar
               </button>
@@ -833,8 +901,9 @@ export function QuickChargeHome({
             {flowStep === 'summary' && (
               <button
                 type="submit"
-                className="v3-cta-primary"
-                disabled={!canSubmitSummary || busy}
+                className={`v3-cta-primary${!canSubmitSummary ? ' is-disabled' : ''}`}
+                disabled={busy}
+                aria-disabled={!canSubmitSummary || busy}
                 aria-busy={busy}
               >
                 {busy
@@ -910,6 +979,7 @@ export function QuickChargeHome({
                       onClick={() => {
                         patchFlow({ payerId: customer.customerId });
                         onSelectCustomer(customer.customerId);
+                        setPhoneErrorVisible(false);
                         setError(null);
                         setSheet('closed');
                       }}
