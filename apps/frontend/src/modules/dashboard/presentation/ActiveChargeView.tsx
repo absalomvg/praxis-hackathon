@@ -5,7 +5,6 @@ import { formatMxnCents } from '../domain/dashboard';
 import { useCodiQrSrc } from './ChargeDeliveryPanels';
 import {
   ArrowLeftIcon,
-  BoltIcon,
   CheckIcon,
   ClockIcon,
   CopyIcon,
@@ -20,7 +19,6 @@ interface ActiveChargeViewProps {
   readonly activeCharge: CreatedChargeResult;
   readonly customerPhone?: string;
   readonly onBack: () => void;
-  readonly onSimulatePaid?: () => void;
   readonly onCancelCharge: () => void;
   readonly onRequestAttempt: () => Promise<void>;
   readonly onNotify: (message: string) => void;
@@ -49,7 +47,6 @@ export function ActiveChargeView({
   activeCharge,
   customerPhone,
   onBack,
-  onSimulatePaid,
   onCancelCharge,
   onRequestAttempt,
   onNotify,
@@ -58,7 +55,7 @@ export function ActiveChargeView({
   const [renewing, setRenewing] = useState(false);
   const qrSrc = useCodiQrSrc(activeCharge.codiQrImage, activeCharge.codiQrString);
   const businessTitle = profile.business.name.trim() || profile.name;
-  const { charge, method, paymentLinkUrl, simulated, attempt } = activeCharge;
+  const { charge, method, paymentLinkUrl, attempt } = activeCharge;
   const attemptExpired = attempt?.status === 'expired';
   const expiresAt = attempt?.expiresAt;
 
@@ -176,10 +173,7 @@ export function ActiveChargeView({
 
         <div className="v2-clabe-reassure">
           <ShieldCheckIcon />
-          <span>
-            Depósito directo a tu CLABE {clabeLabel} · 0% comisión CoDi®
-            {simulated ? ' (Modo demo local)' : ' vía Pey / Banxico'}
-          </span>
+          <span>Depósito directo a tu CLABE {clabeLabel} · 0% comisión CoDi® vía Pey / Banxico</span>
         </div>
       </article>
 
@@ -200,21 +194,6 @@ export function ActiveChargeView({
           )}
         </div>
       </div>
-
-      {onSimulatePaid && (
-        <div className="v2-webhook-sim-card">
-          <div>
-            <strong>Demo de confirmación en tiempo real</strong>
-            <p className="db-muted">
-              Prueba cómo reacciona Praxis al recibir el webhook de Pey cuando tu cliente liquida el cobro.
-            </p>
-          </div>
-          <button type="button" className="db-btn-accent" onClick={onSimulatePaid}>
-            <BoltIcon />
-            <span>Simular pago CoDi recibido</span>
-          </button>
-        </div>
-      )}
 
       <div className="v2-active-footer">
         <button type="button" className="db-btn-secondary" onClick={onBack}>

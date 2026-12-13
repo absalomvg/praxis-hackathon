@@ -107,7 +107,6 @@ export interface CreatedChargeResult {
   readonly paymentLinkUrl?: string;
   readonly codiQrString?: string;
   readonly codiQrImage?: string;
-  readonly simulated?: boolean;
 }
 
 /** Error of a dashboard call. Branch on `code`, never on `message`. */

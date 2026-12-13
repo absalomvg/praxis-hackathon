@@ -20,7 +20,6 @@ type AuthState =
 const DEFAULT_CONFIG: AuthConfig = {
   emailVerificationRequired: false,
   pinResetRequiresCode: false,
-  demoAccount: null,
 };
 
 function targetAfterAuth(account: Account, config: AuthConfig): string {
@@ -166,7 +165,6 @@ export function App() {
       return (
         <main>
           <LoginScreen
-            config={config}
             onAuthenticated={handleAuthenticated}
             onGoToSignUp={() => navigate(ROUTES.signup)}
             onGoToRecover={() => navigate(ROUTES.recoverPin)}
@@ -253,7 +251,6 @@ export function App() {
           <DashboardWorkspace
             key={route.contractorId}
             contractorId={route.contractorId}
-            preloadDemo={auth.account.demo}
             onNotFound={() => void handleOnboardingOrDashboardAuthFailure()}
             onSignOut={() => void handleSignOut()}
             onDeleteAccount={handleDeleteAccount}

@@ -23,7 +23,6 @@ export function VerifyEmailForm({
   const [code, setCode] = useState('');
   const [codeError, setCodeError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [devCode, setDevCode] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState<'confirm' | 'resend' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -44,8 +43,7 @@ export function VerifyEmailForm({
     requestedInitial.current = true;
     gateway
       .sendEmailCode()
-      .then((res) => {
-        if (res.devCode) setDevCode(res.devCode);
+      .then(() => {
         setCooldown(60);
       })
       .catch((error: unknown) => {
@@ -86,8 +84,7 @@ export function VerifyEmailForm({
     setFormError(null);
     setStatusMessage(null);
     try {
-      const res = await gateway.sendEmailCode();
-      if (res.devCode) setDevCode(res.devCode);
+      await gateway.sendEmailCode();
       setCooldown(60);
       setStatusMessage('Enviamos un código nuevo a tu correo.');
     } catch (error) {
@@ -112,13 +109,6 @@ export function VerifyEmailForm({
           Enviamos un código de 6 dígitos a <strong>{account.email}</strong>. Vence en 15 minutos.
         </p>
       </header>
-
-      {devCode && (
-        <div className="auth-dev-chip" role="status">
-          <span>Código de prueba (modo demo):</span>
-          <strong className="auth-mono">{devCode}</strong>
-        </div>
-      )}
 
       <form className="auth-form" onSubmit={handleConfirm} noValidate>
         <div className="auth-field">
@@ -189,7 +179,7 @@ export function VerifyEmailForm({
       <div className="auth-footer-actions">
         {!config.emailVerificationRequired && onContinueWithoutVerify && (
           <button type="button" className="auth-link-btn" onClick={onContinueWithoutVerify}>
-            Continuar sin verificar (modo demo)
+            Verificar más tarde
           </button>
         )}
         <button type="button" className="auth-link-btn" onClick={onSignOut}>

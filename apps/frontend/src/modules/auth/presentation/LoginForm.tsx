@@ -1,12 +1,11 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { AuthError, type AuthGateway } from '../application/auth-gateway';
-import { validateLogIn, type Account, type AuthConfig, type FieldErrors } from '../domain/auth';
+import { validateLogIn, type Account, type FieldErrors } from '../domain/auth';
 import { AuthLayout } from './AuthLayout';
 import { PinInput } from './PinInput';
 
 interface LoginFormProps {
   readonly gateway: AuthGateway;
-  readonly config: AuthConfig;
   readonly onAuthenticated: (account: Account) => void;
   readonly onGoToSignUp: () => void;
   readonly onGoToRecover: () => void;
@@ -14,7 +13,6 @@ interface LoginFormProps {
 
 export function LoginForm({
   gateway,
-  config,
   onAuthenticated,
   onGoToSignUp,
   onGoToRecover,
@@ -23,7 +21,7 @@ export function LoginForm({
   const [pin, setPin] = useState('');
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState<'login' | 'demo' | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const baseId = useId();
@@ -47,7 +45,7 @@ export function LoginForm({
       return;
     }
 
-    setSubmitting('login');
+    setSubmitting(true);
     try {
       const account = await gateway.logIn({ identifier: identifier.trim(), pin });
       onAuthenticated(account);
@@ -62,22 +60,7 @@ export function LoginForm({
         setFormError('No fue posible iniciar sesión. Inténtalo de nuevo.');
       }
     } finally {
-      setSubmitting(null);
-    }
-  }
-
-  async function handleDemoLogin() {
-    if (submitting) return;
-    setFormError(null);
-    setErrors({});
-    setSubmitting('demo');
-    try {
-      const account = await gateway.logInDemo();
-      onAuthenticated(account);
-    } catch (error) {
-      setFormError(error instanceof AuthError ? error.message : 'No fue posible abrir la cuenta demo.');
-    } finally {
-      setSubmitting(null);
+      setSubmitting(false);
     }
   }
 
@@ -105,7 +88,7 @@ export function LoginForm({
             autoComplete="username"
             placeholder="ana@correo.mx o 55 1234 5678"
             value={identifier}
-            disabled={submitting !== null}
+            disabled={submitting}
             aria-required="true"
             aria-invalid={Boolean(errors.identifier)}
             aria-describedby={identifierErrorId}
@@ -129,7 +112,7 @@ export function LoginForm({
           value={pin}
           autoComplete="current-password"
           error={errors.pin}
-          disabled={submitting !== null}
+          disabled={submitting}
           onChange={(nextPin) => {
             setPin(nextPin);
             setErrors((prev) => ({ ...prev, pin: '' }));
@@ -138,7 +121,7 @@ export function LoginForm({
         />
 
         <div className="auth-inline-links">
-          <button type="button" className="auth-link-btn" onClick={onGoToRecover} disabled={submitting !== null}>
+          <button type="button" className="auth-link-btn" onClick={onGoToRecover} disabled={submitting}>
             ¿Olvidaste tu PIN?
           </button>
         </div>
@@ -152,43 +135,19 @@ export function LoginForm({
         <button
           type="submit"
           className="auth-btn-primary"
-          disabled={submitting !== null}
-          aria-busy={submitting === 'login'}
+          disabled={submitting}
+          aria-busy={submitting}
         >
-          {submitting === 'login' ? 'Entrando…' : 'Entrar'}
+          {submitting ? 'Entrando…' : 'Entrar'}
         </button>
       </form>
 
       <p className="auth-switch-row">
         ¿Nuevo en Praxis?{' '}
-        <button type="button" className="auth-link-btn" onClick={onGoToSignUp} disabled={submitting !== null}>
+        <button type="button" className="auth-link-btn" onClick={onGoToSignUp} disabled={submitting}>
           Crea tu cuenta
         </button>
       </p>
-
-      {config.demoAccount && (
-        <div className="auth-demo-card" aria-label="Acceso rápido con cuenta demo">
-          <div className="auth-demo-head">
-            <span className="auth-demo-badge">Modo demo</span>
-            <p className="auth-demo-creds">
-              <code>{config.demoAccount.email}</code> · <code>{config.demoAccount.phone}</code> · PIN{' '}
-              <code>{config.demoAccount.pin}</code>
-            </p>
-          </div>
-          <p className="auth-demo-copy">
-            Explora el tablero de cobros con un negocio de ejemplo precargado, sin llenar el registro.
-          </p>
-          <button
-            type="button"
-            className="auth-btn-secondary"
-            disabled={submitting !== null}
-            aria-busy={submitting === 'demo'}
-            onClick={handleDemoLogin}
-          >
-            {submitting === 'demo' ? 'Abriendo demo…' : 'Probar con cuenta demo'}
-          </button>
-        </div>
-      )}
     </AuthLayout>
   );
 }

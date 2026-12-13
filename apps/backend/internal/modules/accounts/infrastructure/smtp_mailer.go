@@ -3,7 +3,9 @@ package infrastructure
 import (
 	"context"
 	"fmt"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 )
@@ -40,14 +42,33 @@ func (m SMTPMailer) Send(_ context.Context, to, subject, body string) error {
 	if m.config.Username != "" {
 		auth = smtp.PlainAuth("", m.config.Username, m.config.Password, m.config.Host)
 	}
+	envelope := envelopeAddress(m.config.From)
+	msg := buildMessage(m.config.From, to, subject, body)
+	return smtp.SendMail(addr, auth, envelope, []string{to}, msg)
+}
+
+func envelopeAddress(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if parsed, err := mail.ParseAddress(trimmed); err == nil && parsed.Address != "" {
+		return parsed.Address
+	}
+	return trimmed
+}
+
+func sanitizeHeader(value string) string {
+	return strings.NewReplacer("\r", "", "\n", "").Replace(strings.TrimSpace(value))
+}
+
+func buildMessage(from, to, subject, body string) []byte {
+	encodedSubject := mime.QEncoding.Encode("UTF-8", sanitizeHeader(subject))
 	msg := strings.Join([]string{
-		fmt.Sprintf("From: %s", m.config.From),
-		fmt.Sprintf("To: %s", to),
-		fmt.Sprintf("Subject: %s", subject),
+		fmt.Sprintf("From: %s", sanitizeHeader(from)),
+		fmt.Sprintf("To: %s", sanitizeHeader(to)),
+		fmt.Sprintf("Subject: %s", encodedSubject),
 		"MIME-Version: 1.0",
 		"Content-Type: text/plain; charset=UTF-8",
 		"",
 		body,
 	}, "\r\n")
-	return smtp.SendMail(addr, auth, m.config.From, []string{to}, []byte(msg))
+	return []byte(msg)
 }

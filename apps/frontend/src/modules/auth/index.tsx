@@ -12,7 +12,6 @@ export { AuthError } from './application/auth-gateway';
 export const authGateway = httpAuthGateway;
 
 export function LoginScreen(props: {
-  readonly config: AuthConfig;
   readonly onAuthenticated: (account: Account) => void;
   readonly onGoToSignUp: () => void;
   readonly onGoToRecover: () => void;

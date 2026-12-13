@@ -56,7 +56,10 @@ export const httpAuthGateway: AuthGateway = {
       { signal },
       'No fue posible obtener la configuración de acceso.',
     );
-    return dto;
+    return {
+      emailVerificationRequired: dto.emailVerificationRequired,
+      pinResetRequiresCode: dto.pinResetRequiresCode,
+    };
   },
 
   async session(signal): Promise<Account | null> {
@@ -90,15 +93,6 @@ export const httpAuthGateway: AuthGateway = {
     return data.account;
   },
 
-  async logInDemo(): Promise<Account> {
-    const data = await requestJson<SessionResponse>(
-      '/api/auth/demo',
-      { method: 'POST' },
-      'No fue posible iniciar la sesión demo.',
-    );
-    return data.account;
-  },
-
   async logOut(): Promise<void> {
     const response = await fetch('/api/auth/logout', { method: 'POST' });
     if (!response.ok && response.status !== 204) {
@@ -115,8 +109,8 @@ export const httpAuthGateway: AuthGateway = {
     throw await parseErrorResponse(response, 'No fue posible eliminar la cuenta.');
   },
 
-  async sendEmailCode(): Promise<{ devCode?: string }> {
-    return requestJson<CodeIssuedResponse>(
+  async sendEmailCode(): Promise<void> {
+    await requestJson<CodeIssuedResponse>(
       '/api/auth/email-verification',
       { method: 'POST' },
       'No fue posible enviar el código de verificación.',
@@ -133,9 +127,9 @@ export const httpAuthGateway: AuthGateway = {
     return data.account;
   },
 
-  async startPinRecovery(identifier: string): Promise<{ devCode?: string }> {
+  async startPinRecovery(identifier: string): Promise<void> {
     const payload: StartPinRecoveryRequest = { identifier };
-    return requestJson<CodeIssuedResponse>(
+    await requestJson<CodeIssuedResponse>(
       '/api/auth/pin-recovery',
       { method: 'POST', body: JSON.stringify(payload) },
       'No fue posible iniciar la recuperación del PIN.',

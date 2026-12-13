@@ -30,7 +30,6 @@ export function RecoverPinForm({
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
-  const [devCode, setDevCode] = useState<string | null>(null);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -73,8 +72,7 @@ export function RecoverPinForm({
     setErrors({});
     setFormError(null);
     try {
-      const res = await gateway.startPinRecovery(identifier.trim());
-      setDevCode(res.devCode ?? null);
+      await gateway.startPinRecovery(identifier.trim());
       setStep('confirm');
     } catch (error) {
       if (error instanceof AuthError) {
@@ -136,12 +134,6 @@ export function RecoverPinForm({
             : 'Ingresa tu correo o teléfono para asignar un PIN de 6 dígitos nuevo.'}
         </p>
       </header>
-
-      {!requiresCode && (
-        <p className="auth-demo-notice" role="note">
-          Modo demo: temporalmente el PIN se cambia sin código de verificación por correo.
-        </p>
-      )}
 
       {requiresCode && step === 'request' ? (
         <form ref={formRef} className="auth-form" onSubmit={handleStart} noValidate>
@@ -218,13 +210,6 @@ export function RecoverPinForm({
                   {errors.identifier}
                 </small>
               )}
-            </div>
-          )}
-
-          {devCode && (
-            <div className="auth-dev-chip" role="status">
-              <span>Código de prueba:</span>
-              <strong className="auth-mono">{devCode}</strong>
             </div>
           )}
 

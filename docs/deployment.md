@@ -1,4 +1,10 @@
-# Despliegue en Cloudflare
+# Despliegue
+
+> [!NOTE]
+> **Despliegue productivo recomendado (Free Tier → escala):** consulta [Despliegue en Google Cloud Run + Turso + Resend](deployment-cloudrun.md).
+> La configuración legacy de Cloudflare abajo se conserva únicamente para ejecución manual (`workflow_dispatch`).
+
+## Despliegue en Cloudflare (legacy / manual)
 
 El frontend se publica como assets del Worker `contractors-platform`. Las rutas `/api` y `/api/*` se envían a la API Go en Cloudflare Containers. La configuración vive en `apps/edge/wrangler.jsonc`.
 

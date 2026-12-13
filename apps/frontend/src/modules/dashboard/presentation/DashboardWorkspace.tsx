@@ -71,7 +71,7 @@ import {
 import { GroupsView } from './GroupsView';
 import { PaymentReceivedView } from './PaymentReceivedView';
 import { PaymentsListView, type ChargeActionKind } from './PaymentsListView';
-import { ProfileView, type DemoControls } from './ProfileView';
+import { ProfileView } from './ProfileView';
 import { QuickChargeHome } from './QuickChargeHome';
 import { ScheduledChargesView, type SchedulePrefill } from './ScheduledChargesView';
 import './dashboard.css';
@@ -83,8 +83,6 @@ interface DashboardWorkspaceProps {
   readonly groupsGateway: GroupsGateway;
   readonly schedulesGateway: SchedulesGateway;
   readonly contractorId: string;
-  readonly demo?: DemoControls;
-  readonly preloadDemo?: boolean;
   readonly onNotFound?: () => void;
   readonly onSignOut?: () => void;
   readonly onDeleteAccount?: () => Promise<void>;
@@ -106,8 +104,6 @@ export function DashboardWorkspace({
   groupsGateway,
   schedulesGateway,
   contractorId,
-  demo,
-  preloadDemo = false,
   onNotFound,
   onSignOut,
   onDeleteAccount,
@@ -212,12 +208,12 @@ export function DashboardWorkspace({
     });
 
     return () => controller.abort();
-  }, [gateway, customersDirectory, groupsGateway, schedulesGateway, contractorId, filter, search, reloadKey, preloadDemo, onNotFound]);
+  }, [gateway, customersDirectory, groupsGateway, schedulesGateway, contractorId, filter, search, reloadKey, onNotFound]);
 
   // Poll /api/payments while a live charge is open. SETTLED comes from the ledger.
   // An expired attempt is only a signal: the screen asks for a new one when the user taps.
   useEffect(() => {
-    if (!activeCharge || activeCharge.simulated) return;
+    if (!activeCharge) return;
     const chargeId = activeCharge.charge.chargeId;
     const snapshot = activeCharge.charge;
     const timer = window.setInterval(async () => {
@@ -659,16 +655,6 @@ export function DashboardWorkspace({
     }
   }
 
-  function handleSimulateActivePaid() {
-    if (!activeCharge || !demo?.settleCharge) return;
-    const settled = demo.settleCharge(contractorId, activeCharge.charge.chargeId, 'codi');
-    if (!settled) return;
-    setActiveCharge(null);
-    setPaidCharge(settled);
-    notify('¡Pago CoDi recibido al instante!');
-    reload();
-  }
-
   async function handleCancelActiveCharge() {
     if (!activeCharge) return;
     try {
@@ -822,7 +808,6 @@ export function DashboardWorkspace({
             activeCharge={activeCharge}
             customerPhone={activeChargePhone}
             onBack={() => setActiveCharge(null)}
-            onSimulatePaid={demo ? handleSimulateActivePaid : undefined}
             onCancelCharge={() => void handleCancelActiveCharge()}
             onRequestAttempt={() => handleRequestAttempt()}
             onNotify={notify}
@@ -978,7 +963,6 @@ export function DashboardWorkspace({
           <ProfileView
             profile={profile}
             clabeLabel={clabeLabel}
-            demo={demo}
             onUpdateProfile={
               onUpdateProfile
                 ? async (patch) => {
@@ -988,35 +972,6 @@ export function DashboardWorkspace({
                   }
                 : undefined
             }
-            onSimulatePayment={() => {
-              const chargeId = demo?.simulateProviderPayment(contractorId);
-              notify(chargeId ? `Pago CoDi confirmado: ${chargeId}.` : 'No hay cobros pendientes por simular.');
-              reload();
-            }}
-            onSimulateConflict={() => {
-              const target = allCharges.find((charge) => charge.status === 'pending');
-              if (!demo || !target) {
-                notify('Necesitas al menos un cobro pendiente para simular edición concurrente.');
-                return;
-              }
-              demo.simulateConcurrentEdit(target.chargeId, contractorId);
-              notify(`Otro dispositivo editó "${target.concept}". Tu próximo cambio pedirá recargar.`);
-            }}
-            onResetDemo={() => {
-              demo?.reset(contractorId);
-              setFilter('all');
-              setSearch('');
-              setHighlightedChargeId(null);
-              notify('Datos locales vaciados.');
-              reload();
-            }}
-            onLoadDemo={() => {
-              demo?.loadDemoData(contractorId);
-              setFilter('all');
-              setSearch('');
-              notify('Se cargaron 5 cobros de prueba.');
-              reload();
-            }}
             onSignOut={onSignOut}
             onDeleteAccount={onDeleteAccount}
             onRetryBank={

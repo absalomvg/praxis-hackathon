@@ -1,0 +1,70 @@
+package app
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+func TestWrapStaticRoutesAPIAndSPA(t *testing.T) {
+	api := New()
+	fsys := fstest.MapFS{
+		"index.html":        {Data: []byte(`<!doctype html><html><body><div id="root"></div></body></html>`)},
+		"assets/app-123.js": {Data: []byte(`console.log("praxis");`)},
+		"favicon.svg":       {Data: []byte(`<svg></svg>`)},
+	}
+	handler := WrapStaticFS(api, fsys)
+
+	t.Run("api health stays JSON", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"ok"`) {
+			t.Fatalf("unexpected /api/health response: %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("unknown api route does not fall back to index.html", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/api/does-not-exist", nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), `<div id="root">`) {
+			t.Fatalf("expected 404 for unknown API route, got %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
+	t.Run("hashed asset is served with immutable cache header", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/assets/app-123.js", nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `praxis`) {
+			t.Fatalf("expected JS asset, got %d %s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); !strings.Contains(got, "immutable") {
+			t.Fatalf("expected immutable Cache-Control, got %q", got)
+		}
+	})
+
+	t.Run("SPA route falls back to index.html with no-cache", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/dashboard/contractor-123", nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `<div id="root">`) {
+			t.Fatalf("expected index.html fallback, got %d %s", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("expected no-cache on index.html, got %q", got)
+		}
+	})
+
+	t.Run("non-GET method on non-API path returns 405", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/login", nil)
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("expected 405, got %d", rec.Code)
+		}
+	})
+}

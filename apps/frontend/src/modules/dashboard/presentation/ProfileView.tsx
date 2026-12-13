@@ -1,9 +1,7 @@
 import { useId, useState, type FormEvent } from 'react';
 import type {
-  DashboardChargeDto,
   DashboardProfileDto,
   OnboardingField,
-  PaymentMethod,
   UpdateOnboardingProfileRequest,
 } from '@platform/contracts';
 import {
@@ -24,23 +22,10 @@ const CODI_STATUS_LABELS: Record<string, { label: string; tone: 'is-paid' | 'is-
   ERROR: { label: 'Revisar CLABE', tone: 'is-overdue' },
 };
 
-export interface DemoControls {
-  simulateProviderPayment(contractorId?: string): string | null;
-  settleCharge?(contractorId: string, chargeId: string, method?: PaymentMethod): DashboardChargeDto | null;
-  simulateConcurrentEdit(chargeId: string, contractorId?: string): void;
-  reset(contractorId?: string): void;
-  loadDemoData(contractorId?: string): void;
-}
-
 interface ProfileViewProps {
   readonly profile: DashboardProfileDto;
   readonly clabeLabel: string;
-  readonly demo?: DemoControls;
   readonly onUpdateProfile?: (patch: UpdateOnboardingProfileRequest) => Promise<void>;
-  readonly onSimulatePayment: () => void;
-  readonly onSimulateConflict: () => void;
-  readonly onResetDemo: () => void;
-  readonly onLoadDemo: () => void;
   readonly onSignOut?: () => void;
   readonly onDeleteAccount?: () => Promise<void>;
   readonly onRetryBank?: () => Promise<void>;
@@ -104,12 +89,7 @@ function validateProfileForm(fields: {
 export function ProfileView({
   profile,
   clabeLabel,
-  demo,
   onUpdateProfile,
-  onSimulatePayment,
-  onSimulateConflict,
-  onResetDemo,
-  onLoadDemo,
   onSignOut,
   onDeleteAccount,
   onRetryBank,
@@ -643,31 +623,6 @@ export function ProfileView({
           </button>
         </div>
       </section>
-
-      {demo && (
-        <details className="db-card v2-demo-accordion">
-          <summary>Herramientas de prueba (Modo Demo)</summary>
-          <div className="db-stack" style={{ marginTop: '12px' }}>
-            <p className="db-muted">
-              Utilidades locales para simular confirmaciones de pago CoDi y probar estados de la interfaz.
-            </p>
-            <div className="db-row-actions">
-              <button type="button" className="db-btn-primary" onClick={onSimulatePayment}>
-                Simular pago CoDi recibido
-              </button>
-              <button type="button" className="db-btn-secondary" onClick={onSimulateConflict}>
-                Simular edición concurrente
-              </button>
-              <button type="button" className="db-btn-secondary" onClick={onLoadDemo}>
-                Cargar 5 cobros de prueba
-              </button>
-              <button type="button" className="db-btn-ghost" onClick={onResetDemo}>
-                Vaciar datos locales
-              </button>
-            </div>
-          </div>
-        </details>
-      )}
 
       <PrivacyNoticeModal open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
     </div>

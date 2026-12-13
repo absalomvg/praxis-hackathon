@@ -11,19 +11,11 @@ export interface Account {
   readonly phone: string;
   readonly contractorId: string | null;
   readonly emailVerified: boolean;
-  readonly demo: boolean;
-}
-
-export interface DemoAccountInfo {
-  readonly email: string;
-  readonly phone: string;
-  readonly pin: string;
 }
 
 export interface AuthConfig {
   readonly emailVerificationRequired: boolean;
   readonly pinResetRequiresCode: boolean;
-  readonly demoAccount: DemoAccountInfo | null;
 }
 
 export type { AuthErrorCode };

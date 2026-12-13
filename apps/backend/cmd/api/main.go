@@ -224,6 +224,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if staticDir := os.Getenv("STATIC_DIR"); staticDir != "" {
+		handler = app.WrapStatic(handler, staticDir)
+		log.Printf("Serving SPA static assets from %s", staticDir)
+	}
 
 	server := &http.Server{
 		Addr:              net.JoinHostPort(host, port),

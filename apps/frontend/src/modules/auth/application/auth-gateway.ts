@@ -5,12 +5,11 @@ export interface AuthGateway {
   session(signal?: AbortSignal): Promise<Account | null>;
   signUp(input: { email: string; phone: string; pin: string }): Promise<Account>;
   logIn(input: { identifier: string; pin: string }): Promise<Account>;
-  logInDemo(): Promise<Account>;
   logOut(): Promise<void>;
   deleteAccount(): Promise<void>;
-  sendEmailCode(): Promise<{ devCode?: string }>;
+  sendEmailCode(): Promise<void>;
   confirmEmail(code: string): Promise<Account>;
-  startPinRecovery(identifier: string): Promise<{ devCode?: string }>;
+  startPinRecovery(identifier: string): Promise<void>;
   confirmPinRecovery(input: { identifier: string; code?: string; pin: string }): Promise<Account>;
 }
 

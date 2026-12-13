@@ -14,7 +14,6 @@ const payments: PaymentsGateway = httpPaymentsGateway;
 
 interface DashboardWorkspaceProps {
   readonly contractorId: string;
-  readonly preloadDemo?: boolean;
   /** Called when the backend does not know the contractor or rejects the session (401/403/404). */
   readonly onNotFound: () => void;
   readonly onSignOut: () => void;
@@ -25,7 +24,6 @@ interface DashboardWorkspaceProps {
 
 export function DashboardWorkspace({
   contractorId,
-  preloadDemo = false,
   onNotFound,
   onSignOut,
   onDeleteAccount,
@@ -39,7 +37,6 @@ export function DashboardWorkspace({
       customersDirectory={httpCustomersDirectory}
       groupsGateway={httpGroupsGateway}
       schedulesGateway={httpSchedulesGateway}
-      preloadDemo={preloadDemo}
       contractorId={contractorId}
       onNotFound={onNotFound}
       onSignOut={onSignOut}
