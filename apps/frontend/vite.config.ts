@@ -9,6 +9,11 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
-    proxy: { '/api': proxyTarget },
+    proxy: {
+      '/api': {
+        target: proxyTarget,
+        xfwd: true,
+      },
+    },
   },
 });

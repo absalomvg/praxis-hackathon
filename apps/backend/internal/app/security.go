@@ -58,16 +58,29 @@ func isCrossOriginMutation(request *http.Request) bool {
 	if request.URL.Path == "/api/webhooks/pey" {
 		return false
 	}
+	// Modern browsers send Sec-Fetch-Site (unforgeable by JS). Trust same-origin/none
+	// even behind reverse proxies or Vite dev proxy where Host may be rewritten.
 	if fetchSite := strings.ToLower(strings.TrimSpace(request.Header.Get("Sec-Fetch-Site"))); fetchSite != "" {
-		if fetchSite != "same-origin" && fetchSite != "none" {
-			return true
-		}
+		return fetchSite != "same-origin" && fetchSite != "none"
 	}
 	if origin := strings.TrimSpace(request.Header.Get("Origin")); origin != "" {
 		parsed, err := url.Parse(origin)
-		if err != nil || parsed.Host == "" || !strings.EqualFold(parsed.Host, request.Host) {
+		if err != nil || parsed.Host == "" {
 			return true
 		}
+		if strings.EqualFold(parsed.Host, request.Host) {
+			return false
+		}
+		if forwardedHost := firstForwardedHost(request.Header.Get("X-Forwarded-Host")); forwardedHost != "" &&
+			strings.EqualFold(parsed.Host, forwardedHost) {
+			return false
+		}
+		return true
 	}
 	return false
+}
+
+func firstForwardedHost(header string) string {
+	first, _, _ := strings.Cut(header, ",")
+	return strings.TrimSpace(first)
 }

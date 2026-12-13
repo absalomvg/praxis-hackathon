@@ -16,10 +16,16 @@ export {
 } from '../../../shared/business';
 export { MX_PHONE_DIGITS, formatMxPhone, mxPhoneDigits } from '../../../shared/phone';
 
+export interface OnboardingClientInput {
+  name: string;
+  phone: string;
+  email?: string;
+}
+
 export interface OnboardingInput {
   name: string;
   profession: string;
-  client: { name: string; phone: string; email: string };
+  client?: OnboardingClientInput;
   taxRegime?: string;
   businessName: string;
   businessActivity: string;
@@ -29,9 +35,40 @@ export interface OnboardingInput {
 
 export interface Onboarding extends OnboardingInput {
   id: string;
+  clabeLast4?: string;
+  codiStatus?: string;
+  bankReady?: boolean;
 }
 
 export type FieldErrors = Record<string, string>;
+
+const MX_BANKS: Readonly<Record<string, string>> = {
+  '002': 'Banamex',
+  '012': 'BBVA',
+  '014': 'Santander',
+  '021': 'HSBC',
+  '030': 'Bajío',
+  '036': 'Inbursa',
+  '044': 'Scotiabank',
+  '058': 'Banregio',
+  '072': 'Banorte',
+  '127': 'Banco Azteca',
+  '137': 'BanCoppel',
+  '638': 'Nu México',
+  '646': 'STP',
+  '722': 'Mercado Pago',
+};
+
+export function detectMxBank(clabe: string): string | null {
+  const digits = normalizeClabe(clabe);
+  if (digits.length < 3) return null;
+  return MX_BANKS[digits.slice(0, 3)] ?? null;
+}
+
+export function hasClientData(client?: OnboardingClientInput): boolean {
+  if (!client) return false;
+  return Boolean(client.name.trim() || client.phone.trim() || (client.email ?? '').trim());
+}
 
 export function validateOnboarding(input: OnboardingInput): FieldErrors {
   const errors: FieldErrors = {};
@@ -39,14 +76,12 @@ export function validateOnboarding(input: OnboardingInput): FieldErrors {
     name: input.name,
     profession: input.profession,
     clabe: input.clabe,
-    'client.name': input.client.name,
-    'client.phone': input.client.phone,
-    'client.email': input.client.email,
   };
   for (const [field, value] of Object.entries(required)) {
     if (!value.trim()) errors[field] = 'Este campo es obligatorio.';
     else if (value.length > 255) errors[field] = 'Usa un máximo de 255 caracteres.';
   }
+
   const optionalTexts = {
     businessName: input.businessName,
     businessActivity: input.businessActivity,
@@ -55,30 +90,43 @@ export function validateOnboarding(input: OnboardingInput): FieldErrors {
   for (const [field, value] of Object.entries(optionalTexts)) {
     if (value.length > 255) errors[field] = 'Usa un máximo de 255 caracteres.';
   }
-  if (input.client.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.client.email)) {
-    errors['client.email'] = 'Escribe un email válido.';
-  }
-  if (input.client.phone && !/^\d{10}$/.test(input.client.phone)) {
-    errors['client.phone'] = `Escribe un teléfono de ${MX_PHONE_DIGITS} dígitos.`;
-  }
+
   if (input.rfc && !RFC_PATTERN.test(input.rfc)) {
     errors.rfc = 'Escribe un RFC de 12 o 13 caracteres con formato válido.';
   }
   if (input.clabe && !isValidClabe(input.clabe)) {
     errors.clabe = 'Escribe una CLABE válida de 18 dígitos.';
   }
+
+  if (input.client && hasClientData(input.client)) {
+    if (!input.client.name.trim()) {
+      errors['client.name'] = 'Este campo es obligatorio.';
+    } else if (input.client.name.length > 255) {
+      errors['client.name'] = 'Usa un máximo de 255 caracteres.';
+    }
+    if (!input.client.phone.trim()) {
+      errors['client.phone'] = 'Este campo es obligatorio.';
+    } else if (!/^\d{10}$/.test(input.client.phone)) {
+      errors['client.phone'] = `Escribe un teléfono de ${MX_PHONE_DIGITS} dígitos.`;
+    }
+    const email = (input.client.email ?? '').trim();
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      errors['client.email'] = 'Escribe un correo válido.';
+    }
+  }
+
   return errors;
 }
 
-export type OnboardingStepNumber = 1 | 2 | 3;
+export type OnboardingStepNumber = 1 | 2 | 3 | 4;
 
 export const ONBOARDING_STEP_FIELDS: Record<OnboardingStepNumber, readonly string[]> = {
-  1: ['name', 'profession', 'clabe'],
-  2: ['businessName', 'businessActivity', 'rfc', 'taxRegime'],
-  3: ['client.name', 'client.phone', 'client.email'],
+  1: ['name', 'profession'],
+  2: ['clabe'],
+  3: ['businessName', 'businessActivity', 'rfc', 'taxRegime'],
+  4: ['client.name', 'client.phone', 'client.email'],
 };
 
-/** Validates only the specified onboarding fields by reusing full domain rules. */
 export function validateOnboardingStep(
   input: OnboardingInput,
   fields: readonly string[],
@@ -93,10 +141,9 @@ export function validateOnboardingStep(
   return scoped;
 }
 
-/** Returns the earliest step index (1-3) containing a validation error. */
 export function findFirstErrorStep(errors: FieldErrors): OnboardingStepNumber {
   const keys = Object.keys(errors);
-  for (const step of [1, 2, 3] as const) {
+  for (const step of [1, 2, 3, 4] as const) {
     if (ONBOARDING_STEP_FIELDS[step].some((field) => keys.includes(field))) {
       return step;
     }

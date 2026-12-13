@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { AuthError, type AuthGateway } from '../application/auth-gateway';
 import {
   isValidIdentifier,
@@ -9,7 +9,7 @@ import {
   type FieldErrors,
 } from '../domain/auth';
 import { AuthLayout } from './AuthLayout';
-import { PinInput } from './PinInput';
+import { OtpInput } from './OtpInput';
 
 interface RecoverPinFormProps {
   readonly gateway: AuthGateway;
@@ -30,19 +30,14 @@ export function RecoverPinForm({
   const [code, setCode] = useState('');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [showConfirmPin, setShowConfirmPin] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const formRef = useRef<HTMLFormElement>(null);
   const baseId = useId();
-
-  function focusField(name: string) {
-    requestAnimationFrame(() => {
-      const element = formRef.current?.elements.namedItem(name) as HTMLElement | null;
-      element?.focus();
-    });
-  }
+  const formId = `${baseId}-recover-${step}`;
 
   function clearError(field: string) {
     setErrors((prev) => {
@@ -59,12 +54,10 @@ export function RecoverPinForm({
     if (submitting) return;
     if (!identifier.trim()) {
       setErrors({ identifier: 'Este campo es obligatorio.' });
-      focusField('identifier');
       return;
     }
     if (!isValidIdentifier(identifier)) {
       setErrors({ identifier: 'Ingresa un correo o un teléfono de 10 dígitos.' });
-      focusField('identifier');
       return;
     }
 
@@ -93,10 +86,7 @@ export function RecoverPinForm({
     const validation = validateRecoverPin({ identifier, code, pin, confirmPin, requiresCode });
     setErrors(validation);
     setFormError(null);
-    if (Object.keys(validation).length > 0) {
-      focusField(Object.keys(validation)[0]!);
-      return;
-    }
+    if (Object.keys(validation).length > 0) return;
 
     setSubmitting(true);
     try {
@@ -108,10 +98,7 @@ export function RecoverPinForm({
       onAuthenticated(account);
     } catch (error) {
       if (error instanceof AuthError) {
-        if (Object.keys(error.fields).length > 0) {
-          setErrors(error.fields);
-          focusField(Object.keys(error.fields)[0]!);
-        }
+        if (Object.keys(error.fields).length > 0) setErrors(error.fields);
         setFormError(error.message);
       } else {
         setFormError('No fue posible actualizar tu PIN.');
@@ -121,92 +108,115 @@ export function RecoverPinForm({
     }
   }
 
-  const identifierId = `${baseId}-identifier`;
-  const codeId = `${baseId}-code`;
-
   return (
-    <AuthLayout>
-      <header className="auth-header">
-        <h1>Crea un PIN nuevo</h1>
-        <p className="auth-subtitle">
-          {requiresCode
-            ? 'Te enviaremos un código de 6 dígitos al correo de tu cuenta.'
-            : 'Ingresa tu correo o teléfono para asignar un PIN de 6 dígitos nuevo.'}
+    <AuthLayout
+      topLeft={
+        <button
+          type="button"
+          className="flow-icon-btn"
+          aria-label="Volver"
+          disabled={submitting}
+          onClick={requiresCode && step === 'confirm' ? () => setStep('request') : onGoToLogin}
+        >
+          ←
+        </button>
+      }
+      topCenter={<span className="flow-topbar-title">Recuperar PIN</span>}
+      footer={
+        <>
+          <button
+            type="submit"
+            form={formId}
+            className="flow-cta-btn"
+            disabled={submitting}
+            aria-busy={submitting}
+          >
+            {requiresCode && step === 'request'
+              ? submitting
+                ? 'Enviando…'
+                : 'Enviar código'
+              : submitting
+                ? 'Guardando PIN…'
+                : 'Guardar nuevo PIN'}
+          </button>
+          <button
+            type="button"
+            className="flow-link-btn is-center"
+            onClick={onGoToLogin}
+            disabled={submitting}
+          >
+            Volver a iniciar sesión
+          </button>
+        </>
+      }
+    >
+      <header className="flow-head">
+        <h1>{requiresCode && step === 'request' ? '¿Cuál es tu correo o celular?' : 'Crea un PIN nuevo'}</h1>
+        <p>
+          {requiresCode && step === 'request'
+            ? 'Te enviaremos un código de 6 dígitos para crear un PIN nuevo.'
+            : 'Asigna un PIN de 6 dígitos nuevo para volver a entrar a tu cuenta.'}
         </p>
       </header>
 
       {requiresCode && step === 'request' ? (
-        <form ref={formRef} className="auth-form" onSubmit={handleStart} noValidate>
-          <div className="auth-field">
-            <label htmlFor={identifierId}>
-              Correo o teléfono de tu cuenta
-              <span className="auth-required" aria-hidden="true"> *</span>
-            </label>
-            <input
-              id={identifierId}
-              name="identifier"
-              className="auth-input"
-              type="text"
-              autoComplete="username"
-              placeholder="ana@correo.mx o 55 1234 5678"
-              value={identifier}
-              disabled={submitting}
-              aria-required="true"
-              aria-invalid={Boolean(errors.identifier)}
-              aria-describedby={errors.identifier ? `${identifierId}-error` : undefined}
-              onChange={(event) => {
-                setIdentifier(event.target.value);
-                clearError('identifier');
-              }}
-            />
-            {errors.identifier && (
-              <small id={`${identifierId}-error`} role="alert" className="auth-error">
-                {errors.identifier}
-              </small>
-            )}
-          </div>
-
-          {formError && (
-            <p role="alert" className="auth-alert">
-              {formError}
-            </p>
-          )}
-
-          <button type="submit" className="auth-btn-primary" disabled={submitting} aria-busy={submitting}>
-            {submitting ? 'Enviando…' : 'Enviar código'}
-          </button>
-        </form>
-      ) : (
-        <form ref={formRef} className="auth-form" onSubmit={handleConfirm} noValidate>
-          {requiresCode ? (
-            <p className="auth-status" role="status">
-              Si existe una cuenta con ese dato, enviamos un código de 6 dígitos a su correo.
-            </p>
-          ) : (
-            <div className="auth-field">
-              <label htmlFor={identifierId}>
-                Correo o teléfono de tu cuenta
-                <span className="auth-required" aria-hidden="true"> *</span>
-              </label>
+        <form id={formId} className="flow-field-stack" onSubmit={handleStart} noValidate>
+          <div className="flow-field">
+            <label htmlFor={`${baseId}-id`}>Correo o celular registrado</label>
+            <div className={`flow-input-box${errors.identifier ? ' is-error' : ''}`}>
               <input
-                id={identifierId}
+                id={`${baseId}-id`}
                 name="identifier"
-                className="auth-input"
                 type="text"
                 autoComplete="username"
+                autoFocus
                 placeholder="ana@correo.mx o 55 1234 5678"
                 value={identifier}
                 disabled={submitting}
-                aria-required="true"
-                aria-invalid={Boolean(errors.identifier)}
-                aria-describedby={errors.identifier ? `${identifierId}-error` : undefined}
                 onChange={(event) => {
                   setIdentifier(event.target.value);
                   clearError('identifier');
                 }}
               />
+            </div>
+            {errors.identifier && (
+              <small role="alert" className="flow-error">
+                {errors.identifier}
+              </small>
+            )}
+          </div>
+          {formError && (
+            <p role="alert" className="flow-alert">
+              {formError}
+            </p>
+          )}
+        </form>
+      ) : (
+        <form id={formId} className="flow-field-stack" onSubmit={handleConfirm} noValidate>
+          {requiresCode ? (
+            <p className="flow-status" role="status">
+              Si existe una cuenta con ese dato, enviamos un código de 6 dígitos a su correo.
+            </p>
+          ) : (
+            <div className="flow-field">
+              <label htmlFor={`${baseId}-id`}>Correo o celular de tu cuenta</label>
+              <div className={`flow-input-box${errors.identifier ? ' is-error' : ''}`}>
+                <input
+                  id={`${baseId}-id`}
+                  name="identifier"
+                  type="text"
+                  autoComplete="username"
+                  placeholder="ana@correo.mx o 55 1234 5678"
+                  value={identifier}
+                  disabled={submitting}
+                  onChange={(event) => {
+                    setIdentifier(event.target.value);
+                    clearError('identifier');
+                  }}
+                />
+              </div>
               {errors.identifier && (
-                <small id={`${identifierId}-error`} role="alert" className="auth-error">
+                <small role="alert" className="flow-error">
                   {errors.identifier}
                 </small>
               )}
@@ -214,101 +224,104 @@ export function RecoverPinForm({
           )}
 
           {requiresCode && (
-            <div className="auth-field">
-              <label htmlFor={codeId}>
-                Código de 6 dígitos
-                <span className="auth-required" aria-hidden="true"> *</span>
-              </label>
-              <input
-                id={codeId}
-                name="code"
-                className="auth-input auth-pin-input"
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                maxLength={PIN_LENGTH}
-                autoComplete="one-time-code"
-                placeholder="123456"
+            <div className="flow-field">
+              <label>Código de 6 dígitos</label>
+              <OtpInput
+                idPrefix={baseId}
                 value={code}
                 disabled={submitting}
-                aria-required="true"
-                aria-invalid={Boolean(errors.code)}
-                aria-describedby={errors.code ? `${codeId}-error` : undefined}
-                onChange={(event) => {
-                  setCode(event.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH));
+                hasError={Boolean(errors.code)}
+                onChange={(next) => {
+                  setCode(next);
                   clearError('code');
                 }}
               />
               {errors.code && (
-                <small id={`${codeId}-error`} role="alert" className="auth-error">
+                <small role="alert" className="flow-error">
                   {errors.code}
                 </small>
               )}
             </div>
           )}
 
-          <PinInput
-            id={`${baseId}-pin`}
-            name="pin"
-            label="PIN nuevo de 6 dígitos"
-            value={pin}
-            autoComplete="new-password"
-            error={errors.pin}
-            disabled={submitting}
-            onChange={(nextPin) => {
-              setPin(nextPin);
-              clearError('pin');
-              clearError('confirmPin');
-            }}
-          />
+          <div className="flow-field">
+            <label htmlFor={`${baseId}-pin`}>PIN nuevo de 6 dígitos</label>
+            <div className={`flow-input-box${errors.pin ? ' is-error' : ''}`}>
+              <input
+                id={`${baseId}-pin`}
+                name="pin"
+                className="is-pin"
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                maxLength={PIN_LENGTH}
+                autoComplete="new-password"
+                placeholder="••••••"
+                value={pin}
+                disabled={submitting}
+                onChange={(event) => {
+                  setPin(event.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH));
+                  clearError('pin');
+                  clearError('confirmPin');
+                }}
+              />
+              <button
+                type="button"
+                className="flow-inline-toggle"
+                onClick={() => setShowPin((prev) => !prev)}
+                disabled={submitting}
+              >
+                {showPin ? 'Ocultar' : 'Mostrar'}
+              </button>
+            </div>
+            {errors.pin && (
+              <small role="alert" className="flow-error">
+                {errors.pin}
+              </small>
+            )}
+          </div>
 
-          <PinInput
-            id={`${baseId}-confirm-pin`}
-            name="confirmPin"
-            label="Confirma tu PIN nuevo"
-            value={confirmPin}
-            autoComplete="new-password"
-            error={errors.confirmPin}
-            disabled={submitting}
-            onChange={(nextPin) => {
-              setConfirmPin(nextPin);
-              clearError('confirmPin');
-            }}
-          />
+          <div className="flow-field">
+            <label htmlFor={`${baseId}-pin2`}>Confirma tu PIN nuevo</label>
+            <div className={`flow-input-box${errors.confirmPin ? ' is-error' : ''}`}>
+              <input
+                id={`${baseId}-pin2`}
+                name="confirmPin"
+                className="is-pin"
+                type={showConfirmPin ? 'text' : 'password'}
+                inputMode="numeric"
+                maxLength={PIN_LENGTH}
+                autoComplete="new-password"
+                placeholder="••••••"
+                value={confirmPin}
+                disabled={submitting}
+                onChange={(event) => {
+                  setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH));
+                  clearError('confirmPin');
+                }}
+              />
+              <button
+                type="button"
+                className="flow-inline-toggle"
+                onClick={() => setShowConfirmPin((prev) => !prev)}
+                disabled={submitting}
+              >
+                {showConfirmPin ? 'Ocultar' : 'Mostrar'}
+              </button>
+            </div>
+            {errors.confirmPin && (
+              <small role="alert" className="flow-error">
+                {errors.confirmPin}
+              </small>
+            )}
+          </div>
 
           {formError && (
-            <p role="alert" className="auth-alert">
+            <p role="alert" className="flow-alert">
               {formError}
             </p>
           )}
-
-          <button type="submit" className="auth-btn-primary" disabled={submitting} aria-busy={submitting}>
-            {submitting ? 'Guardando PIN…' : 'Guardar nuevo PIN'}
-          </button>
-
-          {requiresCode && (
-            <button
-              type="button"
-              className="auth-link-btn"
-              disabled={submitting}
-              onClick={() => {
-                setStep('request');
-                setCode('');
-                setErrors({});
-                setFormError(null);
-              }}
-            >
-              Cambiar correo/teléfono o pedir otro código
-            </button>
-          )}
         </form>
       )}
-
-      <p className="auth-switch-row">
-        <button type="button" className="auth-link-btn" onClick={onGoToLogin} disabled={submitting}>
-          Volver a iniciar sesión
-        </button>
-      </p>
     </AuthLayout>
   );
 }

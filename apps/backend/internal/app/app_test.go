@@ -230,7 +230,7 @@ func TestCreateAndRetrieve(t *testing.T) {
 }
 
 func TestRequiredFields(t *testing.T) {
-	for _, field := range []string{"name", "profession", "clabe", "client.name", "client.phone", "client.email"} {
+	for _, field := range []string{"name", "profession", "clabe", "client.name", "client.phone"} {
 		t.Run(field, func(t *testing.T) {
 			h := newHarness(accdomain.StrictPolicy(), nil)
 			cookie := signUpAndVerify(t, h, "req@praxis.mx", "5512345678", "123456")
@@ -253,6 +253,26 @@ func TestRequiredFields(t *testing.T) {
 			}
 		})
 	}
+	t.Run("onboarding succeeds without first client", func(t *testing.T) {
+		h := newHarness(accdomain.StrictPolicy(), nil)
+		cookie := signUpAndVerify(t, h, "noclient@praxis.mx", "5512345679", "123456")
+		input := validInput()
+		delete(input, "client")
+		response := submit(h.handler, input, cookie)
+		if response.Code != http.StatusCreated {
+			t.Fatalf("expected 201 without client, got %d %s", response.Code, response.Body)
+		}
+		var result map[string]any
+		_ = json.Unmarshal(response.Body.Bytes(), &result)
+		vendorID := result["id"].(string)
+		req := httptest.NewRequest(http.MethodGet, "/api/contractors/"+vendorID+"/clients", nil)
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != "[]" {
+			t.Fatalf("expected empty clients list, got %d %s", rec.Code, rec.Body.String())
+		}
+	})
 }
 
 func TestInvalidFormats(t *testing.T) {

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
  * fall back to index.html for unknown paths. */
 export const ROUTES = {
   root: '/',
+  welcome: '/welcome',
   login: '/login',
   signup: '/signup',
   recoverPin: '/recover-pin',
@@ -17,6 +18,7 @@ export const dashboardPath = (contractorId: string) =>
 
 export type Route =
   | { readonly name: 'root' }
+  | { readonly name: 'welcome' }
   | { readonly name: 'login' }
   | { readonly name: 'signup' }
   | { readonly name: 'recoverPin' }
@@ -28,6 +30,7 @@ export type Route =
 export function matchRoute(rawPathname: string): Route {
   const pathname = rawPathname.length > 1 ? rawPathname.replace(/\/+$/, '') : rawPathname;
   if (pathname === ROUTES.root) return { name: 'root' };
+  if (pathname === ROUTES.welcome) return { name: 'welcome' };
   if (pathname === ROUTES.login) return { name: 'login' };
   if (pathname === ROUTES.signup) return { name: 'signup' };
   if (pathname === ROUTES.recoverPin) return { name: 'recoverPin' };

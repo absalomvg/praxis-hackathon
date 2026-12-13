@@ -12,6 +12,12 @@ main {
   padding: 0 1.25rem 3.5rem;
 }
 
+main.app-flow-main {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
 section {
   background: white;
   padding: 1.75rem;

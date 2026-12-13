@@ -15,10 +15,18 @@ export function retryOnboardingBank(id: string) {
 }
 
 export function OnboardingForm({
+  accountEmail,
+  emailVerified,
+  onVerifyEmail,
+  onSignOut,
   onCreated,
   onAlreadyOnboarded,
   onAuthInvalid,
 }: {
+  accountEmail?: string;
+  emailVerified?: boolean;
+  onVerifyEmail?: () => void;
+  onSignOut?: () => void;
   onCreated?: (id: string) => void;
   onAlreadyOnboarded?: () => void;
   onAuthInvalid?: () => void;
@@ -26,6 +34,10 @@ export function OnboardingForm({
   return (
     <Form
       gateway={httpOnboardingGateway}
+      accountEmail={accountEmail}
+      emailVerified={emailVerified}
+      onVerifyEmail={onVerifyEmail}
+      onSignOut={onSignOut}
       onCreated={onCreated}
       onAlreadyOnboarded={onAlreadyOnboarded}
       onAuthInvalid={onAuthInvalid}

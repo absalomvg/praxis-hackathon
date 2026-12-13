@@ -5,6 +5,7 @@ import type {
   UpdateOnboardingProfileRequest,
 } from '@platform/contracts';
 import { OnboardingError, type OnboardingGateway } from '../application/onboarding-gateway';
+import { hasClientData, type Onboarding } from '../domain/onboarding';
 
 async function parseErrorResponse(response: Response, fallbackMessage: string): Promise<OnboardingError> {
   try {
@@ -15,9 +16,43 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
   }
 }
 
+function toDomain(data: OnboardingDto): Onboarding {
+  return {
+    id: data.id,
+    name: data.name,
+    profession: data.profession,
+    businessName: data.businessName,
+    businessActivity: data.businessActivity,
+    rfc: data.rfc,
+    taxRegime: data.taxRegime,
+    clabe: data.clabe ?? '',
+    clabeLast4: data.clabeLast4,
+    codiStatus: data.codiStatus,
+    bankReady: data.bankReady,
+    ...(data.client ? { client: { ...data.client } } : {}),
+  };
+}
+
 export const httpOnboardingGateway: OnboardingGateway = {
   async create(input) {
-    const payload: CreateOnboardingRequest = { ...input, client: { ...input.client } };
+    const payload: CreateOnboardingRequest = {
+      name: input.name,
+      profession: input.profession,
+      clabe: input.clabe,
+      ...(input.businessName ? { businessName: input.businessName } : {}),
+      ...(input.businessActivity ? { businessActivity: input.businessActivity } : {}),
+      ...(input.rfc ? { rfc: input.rfc } : {}),
+      ...(input.taxRegime ? { taxRegime: input.taxRegime } : {}),
+      ...(input.client && hasClientData(input.client)
+        ? {
+            client: {
+              name: input.client.name.trim(),
+              phone: input.client.phone.trim(),
+              ...(input.client.email?.trim() ? { email: input.client.email.trim() } : {}),
+            },
+          }
+        : {}),
+    };
     const response = await fetch('/api/onboarding', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -27,7 +62,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
       throw await parseErrorResponse(response, 'No fue posible guardar el registro. Inténtalo de nuevo.');
     }
     const data: OnboardingDto = await response.json();
-    return { ...data, client: { ...data.client } };
+    return toDomain(data);
   },
 
   async update(id, input: UpdateOnboardingProfileRequest) {
@@ -40,7 +75,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
       throw await parseErrorResponse(response, 'No fue posible actualizar tu perfil. Inténtalo de nuevo.');
     }
     const data: OnboardingDto = await response.json();
-    return { ...data, client: { ...data.client } };
+    return toDomain(data);
   },
 
   async find(id, signal) {
@@ -56,7 +91,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
       throw await parseErrorResponse(response, 'No fue posible consultar el registro. Inténtalo de nuevo.');
     }
     const data: OnboardingDto = await response.json();
-    return { ...data, client: { ...data.client } };
+    return toDomain(data);
   },
 
   async retryBank(id) {
@@ -68,6 +103,6 @@ export const httpOnboardingGateway: OnboardingGateway = {
       throw await parseErrorResponse(response, 'No fue posible registrar la cuenta bancaria.');
     }
     const data: OnboardingDto = await response.json();
-    return { ...data, client: { ...data.client } };
+    return toDomain(data);
   },
 };

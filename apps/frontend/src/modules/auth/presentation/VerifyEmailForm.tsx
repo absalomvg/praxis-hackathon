@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { AuthError, type AuthGateway } from '../application/auth-gateway';
-import { isValidPin, PIN_LENGTH, type Account, type AuthConfig } from '../domain/auth';
+import { isValidPin, type Account, type AuthConfig } from '../domain/auth';
 import { AuthLayout } from './AuthLayout';
+import { OtpInput } from './OtpInput';
 
 interface VerifyEmailFormProps {
   readonly gateway: AuthGateway;
@@ -29,6 +30,7 @@ export function VerifyEmailForm({
 
   const requestedInitial = useRef(false);
   const baseId = useId();
+  const formId = `${baseId}-verify-form`;
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -99,93 +101,87 @@ export function VerifyEmailForm({
     }
   }
 
-  const codeId = `${baseId}-code`;
-
   return (
-    <AuthLayout>
-      <header className="auth-header">
-        <h1>Verifica tu correo</h1>
-        <p className="auth-subtitle">
-          Enviamos un código de 6 dígitos a <strong>{account.email}</strong>. Vence en 15 minutos.
+    <AuthLayout
+      topLeft={
+        <button type="button" className="flow-icon-btn" aria-label="Cerrar sesión" onClick={onSignOut}>
+          ←
+        </button>
+      }
+      topCenter={<span className="flow-topbar-title">Verificación</span>}
+      topRight={
+        !config.emailVerificationRequired && onContinueWithoutVerify ? (
+          <button type="button" className="flow-skip-btn" onClick={onContinueWithoutVerify}>
+            Omitir
+          </button>
+        ) : undefined
+      }
+      footer={
+        <>
+          <button
+            type="submit"
+            form={formId}
+            className="flow-cta-btn"
+            disabled={submitting !== null || !isValidPin(code)}
+            aria-busy={submitting === 'confirm'}
+          >
+            {submitting === 'confirm' ? 'Verificando…' : 'Confirmar código'}
+          </button>
+          <button
+            type="button"
+            className="flow-cta-secondary"
+            disabled={submitting !== null || cooldown > 0}
+            aria-busy={submitting === 'resend'}
+            onClick={handleResend}
+          >
+            {cooldown > 0 ? `Reenviar código (${cooldown} s)` : 'Reenviar código'}
+          </button>
+        </>
+      }
+    >
+      <header className="flow-head">
+        <h1>Confirma tu correo</h1>
+        <p>
+          Escribe el código de 6 dígitos que enviamos a <strong>{account.email}</strong>. Vence en 15 minutos.
         </p>
       </header>
 
-      <form className="auth-form" onSubmit={handleConfirm} noValidate>
-        <div className="auth-field">
-          <label htmlFor={codeId}>
-            Código de 6 dígitos
-            <span className="auth-required" aria-hidden="true"> *</span>
-          </label>
-          <input
-            id={codeId}
-            name="code"
-            className="auth-input auth-pin-input"
-            type="text"
-            inputMode="numeric"
-            pattern="[0-9]{6}"
-            maxLength={PIN_LENGTH}
-            autoComplete="one-time-code"
-            placeholder="123456"
-            value={code}
-            disabled={submitting !== null}
-            aria-required="true"
-            aria-invalid={Boolean(codeError)}
-            aria-describedby={codeError ? `${codeId}-error` : undefined}
-            onChange={(event) => {
-              setCode(event.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH));
-              setCodeError(null);
-              setFormError(null);
-            }}
-          />
-          {codeError && (
-            <small id={`${codeId}-error`} role="alert" className="auth-error">
-              {codeError}
-            </small>
-          )}
-        </div>
+      <form id={formId} className="flow-field-stack" onSubmit={handleConfirm} noValidate>
+        <OtpInput
+          idPrefix={baseId}
+          value={code}
+          disabled={submitting !== null}
+          hasError={Boolean(codeError)}
+          onChange={(next) => {
+            setCode(next);
+            setCodeError(null);
+            setFormError(null);
+          }}
+        />
+
+        {codeError && (
+          <small role="alert" className="flow-error">
+            {codeError}
+          </small>
+        )}
 
         {statusMessage && (
-          <p role="status" className="auth-status">
+          <p role="status" className="flow-status">
             {statusMessage}
           </p>
         )}
 
         {formError && (
-          <p role="alert" className="auth-alert">
+          <p role="alert" className="flow-alert">
             {formError}
           </p>
         )}
 
-        <button
-          type="submit"
-          className="auth-btn-primary"
-          disabled={submitting !== null}
-          aria-busy={submitting === 'confirm'}
-        >
-          {submitting === 'confirm' ? 'Verificando…' : 'Verificar correo'}
-        </button>
-
-        <button
-          type="button"
-          className="auth-btn-secondary"
-          disabled={submitting !== null || cooldown > 0}
-          aria-busy={submitting === 'resend'}
-          onClick={handleResend}
-        >
-          {cooldown > 0 ? `Reenviar código (${cooldown} s)` : 'Reenviar código'}
-        </button>
+        <div className="flow-trust-strip">
+          <span aria-hidden="true">📩</span>
+          <span>Si no ves el correo en unos segundos, revisa tu carpeta de correo no deseado (spam).</span>
+        </div>
       </form>
-
-      <div className="auth-footer-actions">
-        {!config.emailVerificationRequired && onContinueWithoutVerify && (
-          <button type="button" className="auth-link-btn" onClick={onContinueWithoutVerify}>
-            Verificar más tarde
-          </button>
-        )}
-        <button type="button" className="auth-link-btn" onClick={onSignOut}>
-          Cerrar sesión
-        </button>
-      </div>
     </AuthLayout>
   );
 }

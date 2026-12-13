@@ -50,7 +50,7 @@ func (act *RegisterUser) Create(ctx context.Context, input domain.Input) (domain
 	if err != nil {
 		return domain.Onboarding{}, nil, err
 	}
-	if act.clients != nil {
+	if act.clients != nil && domain.HasCustomer(saved.Customer) {
 		if err := act.clients.SaveFirst(saved.ID, saved.Customer); err != nil {
 			if removeErr := act.repository.Remove(saved.ID); removeErr != nil {
 				log.Printf("onboarding: remove vendor %s after client failure: %v", saved.ID, removeErr)

@@ -12,13 +12,13 @@ export interface ListContractorsResponse {
 export interface ClientDto {
   name: string;
   phone: string;
-  email: string;
+  email?: string;
 }
 
 export interface CreateOnboardingRequest {
   name: string;
   profession: string;
-  client: ClientDto;
+  client?: ClientDto;
   taxRegime?: string;
   businessName?: string;
   businessActivity?: string;
@@ -41,12 +41,15 @@ export interface OnboardingDto {
   id: string;
   name: string;
   profession: string;
-  client: ClientDto;
+  client?: ClientDto;
   taxRegime?: string;
   businessName: string;
   businessActivity: string;
   rfc: string;
-  clabe: string;
+  clabe?: string;
+  clabeLast4?: string;
+  codiStatus?: string;
+  bankReady?: boolean;
 }
 
 export type PaymentMethodDto = "PAYMENT_LINK" | "CODI_QR" | "CODI_PUSH";

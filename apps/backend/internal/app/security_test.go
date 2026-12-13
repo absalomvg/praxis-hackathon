@@ -68,6 +68,38 @@ func TestWrapSecuritySetsHeadersAndBlocksCrossOriginCSRF(t *testing.T) {
 		if whRec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for webhook POST, got %d", whRec.Code)
 		}
+
+		// Same-origin behind Vite dev proxy or reverse proxy where Host differs from Origin
+		proxied := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3001/api/auth/signup", nil)
+		proxied.Host = "127.0.0.1:3001"
+		proxied.Header.Set("Origin", "http://localhost:5173")
+		proxied.Header.Set("Sec-Fetch-Site", "same-origin")
+		proxiedRec := httptest.NewRecorder()
+		handler.ServeHTTP(proxiedRec, proxied)
+		if proxiedRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for proxied same-origin POST, got %d", proxiedRec.Code)
+		}
+
+		// Legacy browser without Sec-Fetch-Site behind reverse proxy using X-Forwarded-Host
+		legacy := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:3001/api/auth/signup", nil)
+		legacy.Host = "127.0.0.1:3001"
+		legacy.Header.Set("Origin", "https://praxis.mx")
+		legacy.Header.Set("X-Forwarded-Host", "praxis.mx")
+		legacyRec := httptest.NewRecorder()
+		handler.ServeHTTP(legacyRec, legacy)
+		if legacyRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for X-Forwarded-Host match, got %d", legacyRec.Code)
+		}
+
+		// Legacy browser cross-origin without Sec-Fetch-Site must still be blocked
+		legacyEvil := httptest.NewRequest(http.MethodPost, "https://praxis.mx/api/auth/signup", nil)
+		legacyEvil.Host = "praxis.mx"
+		legacyEvil.Header.Set("Origin", "https://evil.example")
+		legacyEvilRec := httptest.NewRecorder()
+		handler.ServeHTTP(legacyEvilRec, legacyEvil)
+		if legacyEvilRec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for legacy cross-origin POST, got %d", legacyEvilRec.Code)
+		}
 	})
 
 	t.Run("recovers panics with 500 JSON", func(t *testing.T) {

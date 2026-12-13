@@ -1,14 +1,14 @@
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { AuthError, type AuthGateway } from '../application/auth-gateway';
-import { validateLogIn, type Account, type FieldErrors } from '../domain/auth';
+import { PIN_LENGTH, validateLogIn, type Account, type FieldErrors } from '../domain/auth';
 import { AuthLayout } from './AuthLayout';
-import { PinInput } from './PinInput';
 
 interface LoginFormProps {
   readonly gateway: AuthGateway;
   readonly onAuthenticated: (account: Account) => void;
   readonly onGoToSignUp: () => void;
   readonly onGoToRecover: () => void;
+  readonly onGoToWelcome?: () => void;
 }
 
 export function LoginForm({
@@ -16,9 +16,11 @@ export function LoginForm({
   onAuthenticated,
   onGoToSignUp,
   onGoToRecover,
+  onGoToWelcome,
 }: LoginFormProps) {
   const [identifier, setIdentifier] = useState('');
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -33,8 +35,8 @@ export function LoginForm({
     });
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleSubmit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
     if (submitting) return;
 
     const validation = validateLogIn({ identifier, pin });
@@ -65,89 +67,144 @@ export function LoginForm({
   }
 
   const identifierId = `${baseId}-identifier`;
-  const identifierErrorId = errors.identifier ? `${identifierId}-error` : undefined;
+  const pinId = `${baseId}-pin`;
+  const formId = `${baseId}-login-form`;
 
   return (
-    <AuthLayout>
-      <header className="auth-header">
+    <AuthLayout
+      topLeft={
+        onGoToWelcome ? (
+          <button
+            type="button"
+            className="flow-icon-btn"
+            aria-label="Ver bienvenida"
+            onClick={onGoToWelcome}
+            disabled={submitting}
+          >
+            ←
+          </button>
+        ) : undefined
+      }
+      topCenter={<span className="flow-topbar-title">Iniciar sesión</span>}
+      showPrivacyFooter
+      footer={
+        <>
+          <button
+            type="submit"
+            form={formId}
+            className="flow-cta-btn"
+            disabled={submitting}
+            aria-busy={submitting}
+          >
+            {submitting ? 'Entrando…' : 'Entrar'}
+          </button>
+          <button
+            type="button"
+            className="flow-cta-secondary"
+            onClick={onGoToSignUp}
+            disabled={submitting}
+          >
+            Crear cuenta nueva
+          </button>
+        </>
+      }
+    >
+      <div className="flow-brand-lockup">
+        <span className="flow-brand-badge" aria-hidden="true">
+          P
+        </span>
+        <span className="flow-brand-name">Praxis</span>
+      </div>
+
+      <header className="flow-head">
         <h1>Entra a tu cuenta</h1>
-        <p className="auth-subtitle">Usa tu correo o teléfono registrado y tu PIN de 6 dígitos.</p>
+        <p>Cobra con CoDi® directo a tu banco y sin comisiones.</p>
       </header>
 
-      <form ref={formRef} className="auth-form" onSubmit={handleSubmit} noValidate>
-        <div className="auth-field">
-          <label htmlFor={identifierId}>
-            Correo o teléfono
-            <span className="auth-required" aria-hidden="true"> *</span>
-          </label>
-          <input
-            id={identifierId}
-            name="identifier"
-            className="auth-input"
-            type="text"
-            autoComplete="username"
-            placeholder="ana@correo.mx o 55 1234 5678"
-            value={identifier}
-            disabled={submitting}
-            aria-required="true"
-            aria-invalid={Boolean(errors.identifier)}
-            aria-describedby={identifierErrorId}
-            onChange={(event) => {
-              setIdentifier(event.target.value);
-              setErrors((prev) => ({ ...prev, identifier: '' }));
-              setFormError(null);
-            }}
-          />
+      <form id={formId} ref={formRef} className="flow-field-stack" onSubmit={handleSubmit} noValidate>
+        <div className="flow-field">
+          <label htmlFor={identifierId}>Correo o celular</label>
+          <div className={`flow-input-box${errors.identifier ? ' is-error' : ''}`}>
+            <input
+              id={identifierId}
+              name="identifier"
+              type="text"
+              autoComplete="username"
+              placeholder="ana@correo.mx o 55 1234 5678"
+              value={identifier}
+              disabled={submitting}
+              aria-required="true"
+              aria-invalid={Boolean(errors.identifier)}
+              onChange={(event) => {
+                setIdentifier(event.target.value);
+                setErrors((prev) => ({ ...prev, identifier: '' }));
+                setFormError(null);
+              }}
+            />
+          </div>
           {errors.identifier && (
-            <small id={identifierErrorId} role="alert" className="auth-error">
+            <small role="alert" className="flow-error">
               {errors.identifier}
             </small>
           )}
         </div>
 
-        <PinInput
-          id={`${baseId}-pin`}
-          name="pin"
-          label="PIN de 6 dígitos"
-          value={pin}
-          autoComplete="current-password"
-          error={errors.pin}
-          disabled={submitting}
-          onChange={(nextPin) => {
-            setPin(nextPin);
-            setErrors((prev) => ({ ...prev, pin: '' }));
-            setFormError(null);
-          }}
-        />
-
-        <div className="auth-inline-links">
-          <button type="button" className="auth-link-btn" onClick={onGoToRecover} disabled={submitting}>
-            ¿Olvidaste tu PIN?
-          </button>
+        <div className="flow-field">
+          <label htmlFor={pinId}>PIN de 6 dígitos</label>
+          <div className={`flow-input-box${errors.pin ? ' is-error' : ''}`}>
+            <input
+              id={pinId}
+              name="pin"
+              className="is-pin"
+              type={showPin ? 'text' : 'password'}
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              maxLength={PIN_LENGTH}
+              autoComplete="current-password"
+              placeholder="••••••"
+              value={pin}
+              disabled={submitting}
+              aria-required="true"
+              aria-invalid={Boolean(errors.pin)}
+              onChange={(event) => {
+                setPin(event.target.value.replace(/\D/g, '').slice(0, PIN_LENGTH));
+                setErrors((prev) => ({ ...prev, pin: '' }));
+                setFormError(null);
+              }}
+            />
+            <button
+              type="button"
+              className="flow-inline-toggle"
+              aria-label={showPin ? 'Ocultar PIN' : 'Mostrar PIN'}
+              aria-pressed={showPin}
+              disabled={submitting}
+              onClick={() => setShowPin((prev) => !prev)}
+            >
+              {showPin ? 'Ocultar' : 'Mostrar'}
+            </button>
+          </div>
+          {errors.pin && (
+            <small role="alert" className="flow-error">
+              {errors.pin}
+            </small>
+          )}
         </div>
 
+        <button
+          type="button"
+          className="flow-link-btn"
+          onClick={onGoToRecover}
+          disabled={submitting}
+        >
+          ¿Olvidaste tu PIN?
+        </button>
+
         {formError && (
-          <p role="alert" className="auth-alert">
+          <p role="alert" className="flow-alert">
             {formError}
           </p>
         )}
-
-        <button
-          type="submit"
-          className="auth-btn-primary"
-          disabled={submitting}
-          aria-busy={submitting}
-        >
-          {submitting ? 'Entrando…' : 'Entrar'}
-        </button>
       </form>
-
-      <p className="auth-switch-row">
-        ¿Nuevo en Praxis?{' '}
-        <button type="button" className="auth-link-btn" onClick={onGoToSignUp} disabled={submitting}>
-          Crea tu cuenta
-        </button>
-      </p>
     </AuthLayout>
   );
 }

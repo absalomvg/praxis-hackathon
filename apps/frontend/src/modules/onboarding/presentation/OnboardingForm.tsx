@@ -1,731 +1,946 @@
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { OnboardingError, type OnboardingGateway } from '../application/onboarding-gateway';
 import {
   BUSINESS_ACTIVITIES,
-  ONBOARDING_STEP_FIELDS,
+  MX_PHONE_DIGITS,
   OTHER_BUSINESS_ACTIVITY,
+  detectMxBank,
   findFirstErrorStep,
   formatMxPhone,
   isValidClabe,
   mxPhoneDigits,
   normalizeClabe,
   validateOnboarding,
-  validateOnboardingStep,
   type FieldErrors,
+  type Onboarding,
   type OnboardingInput,
   type OnboardingStepNumber,
 } from '../domain/onboarding';
 import './onboarding.css';
 
-interface FieldConfig {
-  readonly name: string;
-  readonly label: string;
-  readonly optional?: boolean;
-  readonly fullWidth?: boolean;
-  readonly hint?: string;
-  readonly type?: string;
-  readonly autoComplete?: string;
-  readonly inputMode?: 'numeric' | 'tel' | 'email';
-  readonly maxLength?: number;
-  readonly placeholder?: string;
-  /** Renders a select with these options instead of a text input. */
-  readonly options?: readonly string[];
-  /** Masks the input as a Mexican phone: +52 prefix, "55 1234 5678". */
-  readonly mask?: 'mxPhone';
+interface OnboardingFormProps {
+  readonly gateway: OnboardingGateway;
+  readonly accountEmail?: string;
+  readonly emailVerified?: boolean;
+  readonly onVerifyEmail?: () => void;
+  readonly onSignOut?: () => void;
+  readonly onCreated?: (id: string) => void;
+  readonly onAlreadyOnboarded?: () => void;
+  readonly onAuthInvalid?: () => void;
 }
 
-interface StepMeta {
-  readonly step: OnboardingStepNumber;
-  readonly shortLabel: string;
-  readonly title: string;
-  readonly description: string;
-  readonly fields: readonly FieldConfig[];
-}
+type Phase = 'edu' | OnboardingStepNumber | 'creating' | 'ready';
 
-/* `client.*` is the business's first customer (docs/workflow.md, Stage 1),
- * not the person registering. */
-const STEPS: readonly StepMeta[] = [
-  {
-    step: 1,
-    shortLabel: 'Tus datos',
-    title: '1. ¿Quién eres y dónde recibes tus pagos?',
-    description:
-      'Necesitamos tus datos básicos y tu CLABE para activar tu cuenta de cobro y depositar directo a tu banco.',
-    fields: [
-      {
-        name: 'name',
-        label: 'Tu nombre completo',
-        autoComplete: 'name',
-        placeholder: 'Ej. Ana García López',
-        hint: 'Como aparece en tu identificación o cuenta bancaria.',
-      },
-      {
-        name: 'profession',
-        label: 'Tu profesión u oficio',
-        placeholder: 'Ej. Electricista, maestra de inglés',
-        hint: 'Ayuda a tus clientes a reconocer rápido el servicio.',
-      },
-      {
-        name: 'clabe',
-        label: 'CLABE para recibir tus pagos',
-        fullWidth: true,
-        inputMode: 'numeric',
-        maxLength: 22,
-        placeholder: '18 dígitos de tu cuenta bancaria',
-        hint: 'Son 18 dígitos (están en la app de tu banco o estado de cuenta; no es tu número de tarjeta). El dinero cae directo aquí.',
-      },
-    ],
-  },
-  {
-    step: 2,
-    shortLabel: 'Tu negocio (opcional)',
-    title: '2. Datos de tu negocio (opcional)',
-    description:
-      'Si trabajas por tu cuenta o aún no tienes razón social o RFC, puedes omitir este paso y editarlo después en tu perfil.',
-    fields: [
-      {
-        name: 'businessName',
-        label: 'Nombre del negocio',
-        optional: true,
-        autoComplete: 'organization',
-        placeholder: 'Ej. Servicios Eléctricos García',
-      },
-      {
-        name: 'businessActivity',
-        label: 'Giro del negocio',
-        optional: true,
-        options: [...BUSINESS_ACTIVITIES, OTHER_BUSINESS_ACTIVITY],
-      },
-      {
-        name: 'rfc',
-        label: 'RFC',
-        optional: true,
-        maxLength: 13,
-        placeholder: 'Ej. GALA900101XXX',
-        hint: '12 o 13 caracteres (opcional).',
-      },
-      {
-        name: 'taxRegime',
-        label: 'Régimen fiscal',
-        optional: true,
-        placeholder: 'Ej. RESICO',
-      },
-    ],
-  },
-  {
-    step: 3,
-    shortLabel: 'Primer cliente',
-    title: '3. Registra a tu primer cliente',
-    description: 'La persona a la que le harás tu primer cobro. Podrás agregar más clientes después.',
-    fields: [
-      {
-        name: 'client.name',
-        label: 'Nombre de tu cliente',
-        fullWidth: true,
-        placeholder: 'Ej. Carlos Mendoza',
-      },
-      {
-        name: 'client.phone',
-        label: 'Teléfono de tu cliente',
-        type: 'tel',
-        inputMode: 'tel',
-        autoComplete: 'tel-national',
-        mask: 'mxPhone',
-        placeholder: '55 1234 5678',
-        hint: '10 dígitos. Te servirá para mandarle cobros CoDi® al celular o recordatorios cuando tú decidas.',
-      },
-      {
-        name: 'client.email',
-        label: 'Correo electrónico de tu cliente',
-        type: 'email',
-        inputMode: 'email',
-        placeholder: 'Ej. carlos@empresa.mx',
-      },
-    ],
-  },
-];
-
-const VALUE_PROPOSITIONS = [
-  {
-    title: '0% comisión por cobro CoDi',
-    detail: 'Recibe el monto íntegro de cada servicio sin porcentajes escondidos.',
-    icon: 'percent',
-  },
-  {
-    title: 'Directo a tu cuenta CLABE',
-    detail: 'Tus clientes transfieren directo a tu banco; nunca retenemos fondos.',
-    icon: 'shield',
-  },
-  {
-    title: 'Enlaces y recordatorios claros',
-    detail: 'Comparte cobros con QR o liga y mantén ordenado tu historial desde hoy.',
-    icon: 'bolt',
-  },
+const PROFESSION_CHIPS = [
+  'Electricista',
+  'Plomero',
+  'Carpintero',
+  'Clases particulares',
+  'Consultoría',
+  'Técnico A/C',
 ] as const;
-
-type Phase = 'welcome' | OnboardingStepNumber;
-
-type SubmissionState =
-  | { status: 'idle' | 'saving' }
-  | { status: 'error'; message: string }
-  | { status: 'success'; id: string };
-
-const INITIAL_INPUT: OnboardingInput = {
-  name: '',
-  profession: '',
-  client: { name: '', phone: '', email: '' },
-  taxRegime: '',
-  businessName: '',
-  businessActivity: '',
-  rfc: '',
-  clabe: '',
-};
-
-function maskClabe(clabe: string): string {
-  const digits = normalizeClabe(clabe);
-  if (digits.length < 4) return 'Sin capturar';
-  return `•••• ${digits.slice(-4)}`;
-}
-
-function getFieldValue(input: OnboardingInput, name: string): string {
-  if (name === 'client.name') return input.client.name;
-  if (name === 'client.phone') return formatMxPhone(input.client.phone);
-  if (name === 'client.email') return input.client.email;
-  if (name === 'taxRegime') return input.taxRegime ?? '';
-  return String(input[name as keyof Omit<OnboardingInput, 'client' | 'taxRegime'>] ?? '');
-}
-
-function setFieldValue(input: OnboardingInput, name: string, rawValue: string): OnboardingInput {
-  if (name === 'client.name') return { ...input, client: { ...input.client, name: rawValue } };
-  if (name === 'client.phone') return { ...input, client: { ...input.client, phone: mxPhoneDigits(rawValue) } };
-  if (name === 'client.email') return { ...input, client: { ...input.client, email: rawValue } };
-  if (name === 'rfc') return { ...input, rfc: rawValue.toUpperCase() };
-  if (name === 'taxRegime') return { ...input, taxRegime: rawValue };
-  return { ...input, [name]: rawValue };
-}
-
-function normalizePayload(input: OnboardingInput): OnboardingInput {
-  const taxRegime = input.taxRegime?.trim();
-  return {
-    name: input.name.trim(),
-    profession: input.profession.trim(),
-    client: {
-      name: input.client.name.trim(),
-      phone: mxPhoneDigits(input.client.phone),
-      email: input.client.email.trim(),
-    },
-    businessName: input.businessName.trim(),
-    businessActivity: input.businessActivity.trim(),
-    rfc: input.rfc.trim().toUpperCase(),
-    clabe: normalizeClabe(input.clabe.trim()),
-    ...(taxRegime ? { taxRegime } : {}),
-  };
-}
-
-function FeatureIcon({ kind }: { kind: 'percent' | 'shield' | 'bolt' }) {
-  if (kind === 'shield') {
-    return (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        <path d="M12 3l7 3v6c0 4.5-3 8.2-7 9-4-.8-7-4.5-7-9V6l7-3z" strokeLinecap="round" strokeLinejoin="round" />
-        <path d="M9.5 12l1.8 1.8 3.7-3.8" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-  if (kind === 'bolt') {
-    return (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-        <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-      <circle cx="9" cy="9" r="2" />
-      <circle cx="15" cy="15" r="2" />
-      <path d="M16 8L8 16" strokeLinecap="round" />
-      <circle cx="12" cy="12" r="9" />
-    </svg>
-  );
-}
-
-function ArrowRightIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
-      <path d="M5 12h14" strokeLinecap="round" />
-      <path d="M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function CheckIcon() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-      <path d="M5 13l4 4L19 7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 export function OnboardingForm({
   gateway,
+  accountEmail,
+  emailVerified = true,
+  onVerifyEmail,
+  onSignOut,
   onCreated,
   onAlreadyOnboarded,
   onAuthInvalid,
-}: {
-  gateway: OnboardingGateway;
-  onCreated?: (id: string) => void;
-  onAlreadyOnboarded?: () => void;
-  onAuthInvalid?: () => void;
-}) {
-  const [phase, setPhase] = useState<Phase>('welcome');
-  const [formState, setFormState] = useState<OnboardingInput>(INITIAL_INPUT);
-  const [activityChoice, setActivityChoice] = useState('');
-  const [errors, setErrors] = useState<FieldErrors>({});
-  const [submission, setSubmission] = useState<SubmissionState>({ status: 'idle' });
+}: OnboardingFormProps) {
+  const [phase, setPhase] = useState<Phase>('edu');
+  const [name, setName] = useState('');
+  const [profession, setProfession] = useState('');
+  const [clabe, setClabe] = useState('');
+  const [showClabeHelp, setShowClabeHelp] = useState(false);
+  const [clabeSavedMorph, setClabeSavedMorph] = useState(false);
 
-  const formRef = useRef<HTMLFormElement>(null);
-  const pending = useRef(false);
+  const [businessName, setBusinessName] = useState('');
+  const [businessActivity, setBusinessActivity] = useState('');
+  const [businessActivityOther, setBusinessActivityOther] = useState('');
+  const [rfc, setRfc] = useState('');
+  const [taxRegime, setTaxRegime] = useState('');
+  const [showBizMore, setShowBizMore] = useState(false);
+
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
+
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [creatingStage, setCreatingStage] = useState<0 | 1 | 2 | 3>(0);
+  const [createdRecord, setCreatedRecord] = useState<Onboarding | null>(null);
+  const [skippedClientOnSubmit, setSkippedClientOnSubmit] = useState(false);
+
+  const clabeTimerRef = useRef<number | null>(null);
   const baseId = useId();
 
-  function focusField(fieldName?: string) {
-    if (!fieldName) return;
-    requestAnimationFrame(() => {
-      const target =
-        fieldName === 'businessActivity' && activityChoice === OTHER_BUSINESS_ACTIVITY
-          ? 'businessActivityOther'
-          : fieldName;
-      const element = formRef.current?.elements.namedItem(target) as HTMLElement | null;
-      element?.focus();
-    });
-  }
-
-  function clearFieldError(name: string) {
-    setErrors((prev) => {
-      if (!prev[name]) return prev;
-      const copy = { ...prev };
-      delete copy[name];
-      return copy;
-    });
-    if (submission.status === 'error') {
-      setSubmission({ status: 'idle' });
-    }
-  }
-
-  function handleFieldChange(name: string, nextValue: string) {
-    setFormState((prev) => setFieldValue(prev, name, nextValue));
-    clearFieldError(name);
-  }
-
-  function handleActivitySelect(selected: string) {
-    setActivityChoice(selected);
-    const resolved = selected === OTHER_BUSINESS_ACTIVITY ? '' : selected;
-    setFormState((prev) => ({ ...prev, businessActivity: resolved }));
-    clearFieldError('businessActivity');
-  }
-
-  function handleStartWizard() {
-    setSubmission({ status: 'idle' });
-    setPhase(1);
-    focusField(ONBOARDING_STEP_FIELDS[1][0]);
-  }
-
-  function handleSelectStep(targetStep: OnboardingStepNumber) {
-    if (phase === 'welcome') return;
-    if (targetStep <= phase) {
-      setSubmission({ status: 'idle' });
-      setPhase(targetStep);
-      return;
-    }
-    const normalized = normalizePayload(formState);
-    const currentStepErrors = validateOnboardingStep(normalized, ONBOARDING_STEP_FIELDS[phase]);
-    if (Object.keys(currentStepErrors).length) {
-      setErrors((prev) => ({ ...prev, ...currentStepErrors }));
-      setSubmission({ status: 'error', message: 'Completa los campos requeridos antes de avanzar.' });
-      focusField(Object.keys(currentStepErrors)[0]);
-      return;
-    }
-    setSubmission({ status: 'idle' });
-    setPhase(targetStep);
-    focusField(ONBOARDING_STEP_FIELDS[targetStep][0]);
-  }
-
-  function handleNextStep() {
-    if (phase === 'welcome' || phase === 3) return;
-    const normalized = normalizePayload(formState);
-    const stepErrors = validateOnboardingStep(normalized, ONBOARDING_STEP_FIELDS[phase]);
-    if (Object.keys(stepErrors).length) {
-      setErrors((prev) => ({ ...prev, ...stepErrors }));
-      setSubmission({ status: 'error', message: 'Revisa los campos indicados para continuar.' });
-      focusField(Object.keys(stepErrors)[0]);
-      return;
-    }
-    const nextStep = (phase + 1) as OnboardingStepNumber;
-    setSubmission({ status: 'idle' });
-    setPhase(nextStep);
-    focusField(ONBOARDING_STEP_FIELDS[nextStep][0]);
-  }
-
-  function handleSkipStepTwo() {
-    if (phase !== 2 || submission.status === 'saving') return;
-    setFormState((prev) => ({
-      ...prev,
-      businessName: '',
-      businessActivity: '',
-      rfc: '',
-      taxRegime: '',
-    }));
-    setActivityChoice('');
-    setErrors((prev) => {
-      const next = { ...prev };
-      for (const field of ONBOARDING_STEP_FIELDS[2]) {
-        delete next[field];
+  useEffect(() => {
+    return () => {
+      if (clabeTimerRef.current !== null) {
+        window.clearTimeout(clabeTimerRef.current);
       }
+    };
+  }, []);
+
+  function clearFieldError(field: string) {
+    setErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
       return next;
     });
-    setSubmission({ status: 'idle' });
-    setPhase(3);
-    focusField(ONBOARDING_STEP_FIELDS[3][0]);
+    setFormError(null);
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  const normalizedClabe = normalizeClabe(clabe);
+  const clabeLenOk = normalizedClabe.length === 18;
+  const clabeValid = isValidClabe(normalizedClabe);
+  const detectedBank = clabeValid ? detectMxBank(normalizedClabe) : null;
+
+  const whoValid = name.trim().length >= 2 && profession.trim().length >= 2;
+  const clientFilledValid =
+    clientName.trim().length >= 2 && mxPhoneDigits(clientPhone).length === MX_PHONE_DIGITS;
+
+  function buildInput(includeClient: boolean): OnboardingInput {
+    const resolvedActivity =
+      businessActivity === OTHER_BUSINESS_ACTIVITY
+        ? businessActivityOther.trim()
+        : businessActivity.trim();
+    const trimmedRegime = taxRegime.trim();
+    return {
+      name: name.trim(),
+      profession: profession.trim(),
+      clabe: normalizedClabe,
+      businessName: businessName.trim(),
+      businessActivity: resolvedActivity,
+      rfc: rfc.trim().toUpperCase(),
+      ...(trimmedRegime ? { taxRegime: trimmedRegime } : {}),
+      ...(includeClient
+        ? {
+            client: {
+              name: clientName.trim(),
+              phone: mxPhoneDigits(clientPhone),
+              email: clientEmail.trim(),
+            },
+          }
+        : {}),
+    };
+  }
+
+  function handleSaveClabe(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (phase !== 3) {
-      handleNextStep();
+    if (!clabeValid || clabeSavedMorph) return;
+    setErrors({});
+    setFormError(null);
+    setClabeSavedMorph(true);
+    clabeTimerRef.current = window.setTimeout(() => {
+      setClabeSavedMorph(false);
+      setPhase(3);
+    }, 1100);
+  }
+
+  function handleNextFromBiz(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validation = validateOnboarding(buildInput(false));
+    const bizErrors: FieldErrors = {};
+    for (const key of ['businessName', 'businessActivity', 'rfc', 'taxRegime']) {
+      if (validation[key]) bizErrors[key] = validation[key];
+    }
+    if (Object.keys(bizErrors).length > 0) {
+      setErrors(bizErrors);
+      setShowBizMore(true);
       return;
     }
-    if (pending.current) return;
+    setErrors({});
+    setPhase(4);
+  }
 
-    const payload = normalizePayload(formState);
-    const nextErrors = validateOnboarding(payload);
-    setErrors(nextErrors);
-
-    if (Object.keys(nextErrors).length) {
-      const errorStep = findFirstErrorStep(nextErrors);
-      setPhase(errorStep);
-      setSubmission({ status: 'error', message: 'Revisa los campos indicados antes de finalizar.' });
-      const firstErrorKey = ONBOARDING_STEP_FIELDS[errorStep].find((key) => Boolean(nextErrors[key])) ?? Object.keys(nextErrors)[0];
-      focusField(firstErrorKey);
+  async function submitOnboarding(skipClient: boolean) {
+    const input = buildInput(!skipClient);
+    const validation = validateOnboarding(input);
+    if (Object.keys(validation).length > 0) {
+      setErrors(validation);
+      setPhase(findFirstErrorStep(validation));
       return;
     }
 
-    pending.current = true;
-    setSubmission({ status: 'saving' });
+    setErrors({});
+    setFormError(null);
+    setSkippedClientOnSubmit(skipClient);
+    setCreatingStage(0);
+    setPhase('creating');
+
+    const t1 = window.setTimeout(() => setCreatingStage(1), 240);
+    const t2 = window.setTimeout(() => setCreatingStage(2), 580);
+    const t3 = window.setTimeout(() => setCreatingStage(3), 900);
+    const minAnimation = new Promise<void>((resolve) => window.setTimeout(resolve, 1080));
+
     try {
-      const onboarding = await gateway.create(payload);
-      setSubmission({ status: 'success', id: onboarding.id });
-      onCreated?.(onboarding.id);
+      const [created] = await Promise.all([gateway.create(input), minAnimation]);
+      setCreatedRecord(created);
+      setPhase('ready');
     } catch (error) {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
       if (error instanceof OnboardingError) {
-        if (error.status === 409) {
-          onAlreadyOnboarded?.();
-          return;
-        }
         if (error.status === 401 || error.status === 403) {
           onAuthInvalid?.();
           return;
         }
-        const fieldKeys = Object.keys(error.fields);
-        if (fieldKeys.length) {
-          setErrors(error.fields);
-          const errorStep = findFirstErrorStep(error.fields);
-          setPhase(errorStep);
-          const firstField = ONBOARDING_STEP_FIELDS[errorStep].find((key) => Boolean(error.fields[key])) ?? fieldKeys[0];
-          focusField(firstField);
+        if (error.status === 409 && error.code === 'already_onboarded') {
+          onAlreadyOnboarded?.();
+          return;
         }
-        setSubmission({ status: 'error', message: error.message });
+        setErrors(error.fields);
+        setFormError(error.message);
+        if (Object.keys(error.fields).length > 0) {
+          setPhase(findFirstErrorStep(error.fields));
+        } else {
+          setPhase(4);
+        }
       } else {
-        setSubmission({ status: 'error', message: 'No fue posible guardar el registro. Inténtalo de nuevo.' });
+        setFormError('No fue posible guardar tu registro. Inténtalo de nuevo.');
+        setPhase(4);
       }
-    } finally {
-      pending.current = false;
     }
   }
 
-  const normalizedClabeDigits = normalizeClabe(formState.clabe).replace(/\D/g, '');
-  const clabeReady = isValidClabe(normalizedClabeDigits);
-  const currentStepMeta = phase === 'welcome' ? null : STEPS[phase - 1];
+  function renderProgress(step: OnboardingStepNumber) {
+    return (
+      <div className="flow-progress-segments" aria-label={`Paso ${step} de 4`}>
+        {[1, 2, 3, 4].map((segment) => (
+          <span
+            key={segment}
+            className={`flow-seg${segment < step ? ' is-done' : segment === step ? ' is-current' : ''}`}
+          />
+        ))}
+      </div>
+    );
+  }
 
-  return (
-    <section className="ob-section" aria-label="Registro de cuenta">
-      {phase === 'welcome' ? (
-        <div className="ob-welcome">
-          <div className="ob-eyebrow">
-            <FeatureIcon kind="shield" />
-            <span>Activación rápida · Tu dinero cae directo a tu banco</span>
-          </div>
-
-          <header className="ob-welcome-head">
-            <h2>Activa tu cuenta de cobros sin comisiones ocultas</h2>
-            <p className="ob-subtitle">
-              Pensado para contratistas e independientes: registra tu perfil en 3 pasos cortos y recibe cada pago directo en tu banco.
-            </p>
-          </header>
-
-          <div className="ob-value-grid">
-            {VALUE_PROPOSITIONS.map((item) => (
-              <article key={item.title} className="ob-value-card">
-                <div className="ob-value-icon">
-                  <FeatureIcon kind={item.icon} />
-                </div>
-                <h3>{item.title}</h3>
-                <p>{item.detail}</p>
-              </article>
-            ))}
-          </div>
-
-          <ol className="ob-roadmap" aria-label="Fases del registro">
-            {STEPS.map((step) => (
-              <li key={step.step}>
-                <span className="ob-roadmap-num">{step.step}</span>
-                <span>{step.shortLabel}</span>
+  if (phase === 'creating') {
+    const widthPct = creatingStage === 0 ? '18%' : creatingStage === 1 ? '50%' : creatingStage === 2 ? '82%' : '100%';
+    return (
+      <div className="flow-stage">
+        <section className="flow-shell" aria-busy="true" aria-live="polite">
+          <div className="ob-creating">
+            <div className="ob-creating-badge" aria-hidden="true">
+              P
+            </div>
+            <h1>Preparando tu cuenta</h1>
+            <div className="ob-creating-bar">
+              <div className="ob-creating-fill" style={{ width: widthPct }} />
+            </div>
+            <ul className="ob-creating-steps">
+              <li className={creatingStage >= 1 ? 'is-done' : ''}>
+                {creatingStage >= 1 ? '✓ Perfil profesional guardado' : '○ Guardando tu perfil profesional'}
               </li>
-            ))}
-          </ol>
+              <li className={creatingStage >= 2 ? 'is-done' : ''}>
+                {creatingStage >= 2 ? '✓ CLABE vinculada con CoDi® / Pey' : '○ Vinculando tu CLABE con CoDi® / Pey'}
+              </li>
+              <li className={creatingStage >= 3 ? 'is-done' : ''}>
+                {creatingStage >= 3 ? '✓ Espacio de cobro listo' : '○ Preparando tu espacio de cobro'}
+              </li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
-          <div className="ob-welcome-cta">
-            <button type="button" className="ob-btn-primary" onClick={handleStartWizard}>
-              <span>Comenzar registro</span>
-              <ArrowRightIcon />
+  if (phase === 'ready' && createdRecord) {
+    const firstName = createdRecord.name.trim().split(/\s+/)[0] || 'Listo';
+    const last4 = createdRecord.clabeLast4 || normalizedClabe.slice(-4);
+    const isBankReady = Boolean(createdRecord.bankReady);
+    const statusText = isBankReady
+      ? 'Activa para cobrar'
+      : createdRecord.codiStatus === 'PENDING' || createdRecord.codiStatus === 'PROCESSING'
+        ? 'En validación (hasta 5 días)'
+        : 'Pendiente de activar en Perfil';
+
+    return (
+      <div className="flow-stage">
+        <section className="flow-shell">
+          <div className="flow-content">
+            <div className="ob-ready-photo">
+              <img
+                src="/onboarding/ready-celebration.jpg"
+                alt="Profesional y clienta confirmando un cobro en Praxis"
+              />
+            </div>
+
+            <div className="ob-ready-head">
+              <div className="ob-ready-check" aria-hidden="true">
+                ✓
+              </div>
+              <div className="flow-head">
+                <h1>¡Listo, {firstName}!</h1>
+                <p>Ya puedes explorar Praxis y preparar tus cobros.</p>
+              </div>
+            </div>
+
+            <div className="ob-ready-card">
+              <div className="ob-ready-row">
+                <span>Cuenta destino</span>
+                <strong>CLABE •••• {last4}</strong>
+              </div>
+              <div className="ob-ready-row">
+                <span>Activación Banxico / Pey</span>
+                <span className={`ob-status-pill${isBankReady ? ' is-active' : ''}`}>{statusText}</span>
+              </div>
+              <div className="ob-ready-row">
+                <span>Primer cliente</span>
+                <strong>
+                  {!skippedClientOnSubmit && clientName.trim()
+                    ? clientName.trim()
+                    : 'Omitido (lo puedes agregar al cobrar)'}
+                </strong>
+              </div>
+            </div>
+
+            <div className="flow-trust-strip">
+              <span aria-hidden="true">⚡</span>
+              <span>
+                {isBankReady
+                  ? 'Tu cuenta ya puede recibir cobros por QR CoDi® o al celular directo a tu banco.'
+                  : 'En cuanto Banxico active tu CLABE, podrás cobrar por QR CoDi® o al celular sin comisiones.'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flow-footer-cta">
+            <button
+              type="button"
+              className="flow-cta-btn"
+              onClick={() => onCreated?.(createdRecord.id)}
+            >
+              Ir a mi Home
             </button>
           </div>
-        </div>
-      ) : (
-        <>
-          <div className="ob-stepper-wrap">
-            <div className="ob-stepper-top">
-              <span className="ob-step-counter">Paso {phase} de {STEPS.length}</span>
-              <span className="ob-step-counter">{currentStepMeta?.shortLabel}</span>
-            </div>
-            <div
-              className="ob-progress-track"
-              role="progressbar"
-              aria-label="Avance del registro"
-              aria-valuemin={1}
-              aria-valuemax={STEPS.length}
-              aria-valuenow={phase}
-            >
-              <div className="ob-progress-fill" style={{ width: `${(phase / STEPS.length) * 100}%` }} />
-            </div>
-            <nav className="ob-steps-nav" aria-label="Fases del registro">
-              {STEPS.map((item) => {
-                const isCurrent = item.step === phase;
-                const isDone = item.step < phase;
-                return (
-                  <button
-                    key={item.step}
-                    type="button"
-                    className={`ob-step-pill${isDone ? ' is-done' : ''}`}
-                    aria-current={isCurrent ? 'step' : undefined}
-                    disabled={submission.status === 'saving'}
-                    onClick={() => handleSelectStep(item.step)}
-                  >
-                    <span className="ob-step-badge">{isDone ? <CheckIcon /> : item.step}</span>
-                    <span>{item.shortLabel}</span>
-                  </button>
-                );
-              })}
-            </nav>
+        </section>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flow-stage">
+      <section className="flow-shell">
+        {/* Topbar */}
+        <div className="flow-topbar">
+          <div className="flow-topbar-slot is-left">
+            {phase === 'edu' ? (
+              <span className="flow-spacer-44" />
+            ) : (
+              <button
+                type="button"
+                className="flow-icon-btn"
+                aria-label="Volver"
+                disabled={clabeSavedMorph}
+                onClick={() => {
+                  if (phase === 1) setPhase('edu');
+                  else if (phase === 2) setPhase(1);
+                  else if (phase === 3) setPhase(2);
+                  else if (phase === 4) setPhase(3);
+                }}
+              >
+                ←
+              </button>
+            )}
           </div>
 
-          <form ref={formRef} onSubmit={handleSubmit} noValidate>
-            {currentStepMeta && (
-              <>
-                <header className="ob-phase-head">
-                  <h2>{currentStepMeta.title}</h2>
-                  <p className="ob-subtitle">{currentStepMeta.description}</p>
+          <div className="flow-topbar-slot is-center">
+            {phase === 'edu' ? (
+              <span className="flow-topbar-title">Cómo cobras en Praxis</span>
+            ) : typeof phase === 'number' ? (
+              renderProgress(phase)
+            ) : null}
+          </div>
+
+          <div className="flow-topbar-slot is-right">
+            {phase === 'edu' && onSignOut ? (
+              <button type="button" className="flow-skip-btn" onClick={onSignOut}>
+                Salir
+              </button>
+            ) : phase === 3 ? (
+              <button type="button" className="flow-skip-btn" onClick={() => setPhase(4)}>
+                Omitir
+              </button>
+            ) : phase === 4 ? (
+              <button type="button" className="flow-skip-btn" onClick={() => void submitOnboarding(true)}>
+                Omitir
+              </button>
+            ) : (
+              <span className="flow-spacer-44" />
+            )}
+          </div>
+        </div>
+
+        {/* Phase 0: Educational CoDi interlude */}
+        {phase === 'edu' && (
+          <>
+            <div className="flow-content">
+              <span className="ob-edu-badge">✓ Cuenta creada · 1 minuto más</span>
+
+              <div className="ob-edu-art">
+                <img
+                  src="/onboarding/edu-codi-direct.jpg"
+                  alt="Pago QR CoDi directo de tu celular a tu cuenta bancaria sin intermediarios"
+                />
+              </div>
+
+              <header className="flow-head">
+                <h1>Tu dinero va directo a tu banco</h1>
+                <p>
+                  Al conectar tu CLABE, cada pago con QR CoDi® o al celular cae en tu cuenta sin pasar por
+                  terceros.
+                </p>
+              </header>
+
+              <ul className="ob-edu-benefits">
+                <li>
+                  <span className="ob-edu-tick" aria-hidden="true">
+                    ✓
+                  </span>
+                  0% de comisión con CoDi® de Banxico
+                </li>
+                <li>
+                  <span className="ob-edu-tick" aria-hidden="true">
+                    ✓
+                  </span>
+                  Sin retenciones ni saldos atrapados
+                </li>
+                <li>
+                  <span className="ob-edu-tick" aria-hidden="true">
+                    ✓
+                  </span>
+                  Configuras tu CLABE una sola vez
+                </li>
+              </ul>
+
+              {accountEmail && (
+                <div className="ob-account-pill">
+                  <span>Sesión: {accountEmail}</span>
+                  {!emailVerified && onVerifyEmail && (
+                    <button type="button" className="ob-account-link" onClick={onVerifyEmail}>
+                      Verificar correo
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flow-footer-cta">
+              <button type="button" className="flow-cta-btn" onClick={() => setPhase(1)}>
+                Configurar mi cuenta
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Step 1/4: Who are you */}
+        {phase === 1 && (
+          <>
+            <div className="flow-content is-balanced">
+              <form
+                id={`${baseId}-step-1`}
+                className="flow-step-wrap"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!whoValid) return;
+                  setErrors({});
+                  setPhase(2);
+                }}
+                noValidate
+              >
+                <header className="flow-head">
+                  <h1>¿Cómo te llamas y a qué te dedicas?</h1>
+                  <p>Así te reconocerán tus clientes al momento de pagarte.</p>
                 </header>
 
-                <div className="onboarding-fields">
-                  {currentStepMeta.fields.map((field) => {
-                    const inputId = `${baseId}-${field.name}`;
-                    const hintId = field.hint ? `${inputId}-hint` : undefined;
-                    const errorId = errors[field.name] ? `${inputId}-error` : undefined;
-                    const describedBy = [hintId, errorId].filter(Boolean).join(' ') || undefined;
-                    const value = getFieldValue(formState, field.name);
+                <div className="flow-field-stack">
+                  <div className="flow-field">
+                    <label htmlFor={`${baseId}-name`}>Tu nombre completo</label>
+                    <div className={`flow-input-box${errors.name ? ' is-error' : ''}`}>
+                      <input
+                        id={`${baseId}-name`}
+                        name="name"
+                        type="text"
+                        autoComplete="name"
+                        autoFocus
+                        placeholder="Ej. Ana García López"
+                        value={name}
+                        onChange={(event) => {
+                          setName(event.target.value);
+                          clearFieldError('name');
+                        }}
+                      />
+                    </div>
+                    {errors.name && (
+                      <small role="alert" className="flow-error">
+                        {errors.name}
+                      </small>
+                    )}
+                  </div>
 
-                    return (
-                      <div key={field.name} className={`form-field${field.fullWidth ? ' ob-field-span-2' : ''}`}>
-                        <label htmlFor={inputId}>
-                          {field.label}
-                          {!field.optional && (
-                            <span className="ob-required-mark" aria-hidden="true">
-                              *
-                            </span>
-                          )}
-                        </label>
+                  <div className="flow-field">
+                    <label htmlFor={`${baseId}-profession`}>Tu oficio o servicio</label>
+                    <div className={`flow-input-box${errors.profession ? ' is-error' : ''}`}>
+                      <input
+                        id={`${baseId}-profession`}
+                        name="profession"
+                        type="text"
+                        placeholder="Ej. Electricista, clases de inglés"
+                        value={profession}
+                        onChange={(event) => {
+                          setProfession(event.target.value);
+                          clearFieldError('profession');
+                        }}
+                      />
+                    </div>
+                    {errors.profession && (
+                      <small role="alert" className="flow-error">
+                        {errors.profession}
+                      </small>
+                    )}
+                  </div>
 
-                        {field.options ? (
-                          <>
-                            <select
-                              id={inputId}
-                              name={field.name}
-                              required={!field.optional}
-                              disabled={submission.status === 'saving'}
-                              aria-invalid={Boolean(errors[field.name])}
-                              aria-describedby={describedBy}
-                              value={activityChoice}
-                              onChange={(event) => handleActivitySelect(event.target.value)}
-                            >
-                              <option value="" disabled>
-                                Elige una opción
+                  <div className="ob-chip-row" aria-label="Sugerencias rápidas de oficio">
+                    {PROFESSION_CHIPS.map((chip) => {
+                      const selected = profession.trim().toLowerCase() === chip.toLowerCase();
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          className={`ob-chip${selected ? ' is-selected' : ''}`}
+                          onClick={() => {
+                            setProfession(chip);
+                            clearFieldError('profession');
+                          }}
+                        >
+                          {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <div className="flow-footer-cta">
+              <button
+                type="submit"
+                form={`${baseId}-step-1`}
+                className="flow-cta-btn"
+                disabled={!whoValid}
+              >
+                Continuar
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Step 2/4: Dedicated CLABE */}
+        {phase === 2 && (
+          <>
+            <div className="flow-content is-balanced">
+              <form
+                id={`${baseId}-step-2`}
+                className="flow-step-wrap"
+                onSubmit={handleSaveClabe}
+                noValidate
+              >
+                <header className="flow-head">
+                  <h1>¿Dónde recibes tus pagos?</h1>
+                  <p>
+                    Tus cobros CoDi® caen directo a tu banco con <strong>0% de comisión</strong>.
+                  </p>
+                </header>
+
+                <div className="flow-field-stack">
+                  <div className="flow-field">
+                    <div className="flow-field-label-row">
+                      <label htmlFor={`${baseId}-clabe`}>CLABE interbancaria (18 dígitos)</label>
+                      <button
+                        type="button"
+                        className="ob-help-btn"
+                        aria-label="¿Dónde encuentro mi CLABE?"
+                        aria-expanded={showClabeHelp}
+                        onClick={() => setShowClabeHelp((prev) => !prev)}
+                      >
+                        ?
+                      </button>
+                    </div>
+                    <div
+                      className={`flow-input-box${
+                        errors.clabe || (clabeLenOk && !clabeValid)
+                          ? ' is-error'
+                          : clabeValid
+                            ? ' is-valid'
+                            : ''
+                      }`}
+                    >
+                      <input
+                        id={`${baseId}-clabe`}
+                        name="clabe"
+                        className="is-mono"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={22}
+                        autoFocus
+                        placeholder="000000000000000000"
+                        value={clabe}
+                        disabled={clabeSavedMorph}
+                        onChange={(event) => {
+                          setClabe(event.target.value.replace(/[^\d\s-]/g, '').slice(0, 22));
+                          clearFieldError('clabe');
+                        }}
+                      />
+                    </div>
+                    {errors.clabe && (
+                      <small role="alert" className="flow-error">
+                        {errors.clabe}
+                      </small>
+                    )}
+                  </div>
+
+                  {showClabeHelp && (
+                    <div className="ob-help-popover" role="region" aria-label="Ayuda para encontrar tu CLABE">
+                      <strong>¿Dónde encuentro mi CLABE?</strong>
+                      <span>
+                        Abre la app de tu banco → entra a tu cuenta → busca{' '}
+                        <em>&ldquo;CLABE interbancaria&rdquo;</em> (son <strong>18 dígitos</strong>, no los 16
+                        de tu tarjeta).
+                      </span>
+                      <div className="ob-help-visual">
+                        <span>CLABE (18 dígitos)</span>
+                        <strong>0020 1007 •••• •••• 71</strong>
+                      </div>
+                    </div>
+                  )}
+
+                  <ul className="flow-checklist" aria-live="polite">
+                    <li className={clabeLenOk ? 'is-ok' : ''}>
+                      <span className="flow-dot" aria-hidden="true">
+                        {clabeLenOk ? '✓' : ''}
+                      </span>
+                      18 dígitos numéricos ({normalizedClabe.length}/18)
+                    </li>
+                    <li className={clabeValid ? 'is-ok' : clabeLenOk ? 'is-bad' : ''}>
+                      <span className="flow-dot" aria-hidden="true">
+                        {clabeValid ? '✓' : clabeLenOk ? '!' : ''}
+                      </span>
+                      {clabeValid
+                        ? detectedBank
+                          ? `CLABE válida · ${detectedBank}`
+                          : 'CLABE válida ante Banxico'
+                        : clabeLenOk
+                          ? 'El dígito verificador no coincide, revisa los números'
+                          : 'Dígito verificador Banxico válido'}
+                    </li>
+                  </ul>
+
+                  {formError && (
+                    <p role="alert" className="flow-alert">
+                      {formError}
+                    </p>
+                  )}
+
+                  <div className="flow-trust-strip">
+                    <span aria-hidden="true">🔒</span>
+                    <span>
+                      Praxis nunca retiene ni custodia tu dinero. Solo guardamos los últimos 4 dígitos para
+                      mostrarlos en tu perfil.
+                    </span>
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <div className="flow-footer-cta">
+              <button
+                type="submit"
+                form={`${baseId}-step-2`}
+                className={`flow-cta-btn${clabeSavedMorph ? ' is-saved' : ''}`}
+                disabled={!clabeValid || clabeSavedMorph}
+              >
+                {clabeSavedMorph ? '✓ CLABE guardada · ¡Ya casi terminamos!' : 'Guardar CLABE'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Step 3/4: Business (optional + Skip) */}
+        {phase === 3 && (
+          <>
+            <div className="flow-content is-balanced">
+              <form
+                id={`${baseId}-step-3`}
+                className="flow-step-wrap"
+                onSubmit={handleNextFromBiz}
+                noValidate
+              >
+                <header className="flow-head">
+                  <h1>¿Usas nombre de negocio?</h1>
+                  <p>Si trabajas por tu cuenta a tu nombre, puedes omitir este paso y editarlo después.</p>
+                </header>
+
+                <div className="flow-field-stack">
+                  <div className="flow-field">
+                    <label htmlFor={`${baseId}-businessName`}>Nombre comercial (opcional)</label>
+                    <div className={`flow-input-box${errors.businessName ? ' is-error' : ''}`}>
+                      <input
+                        id={`${baseId}-businessName`}
+                        name="businessName"
+                        type="text"
+                        autoComplete="organization"
+                        placeholder="Ej. Instalaciones Eléctricas García"
+                        value={businessName}
+                        onChange={(event) => {
+                          setBusinessName(event.target.value);
+                          clearFieldError('businessName');
+                        }}
+                      />
+                    </div>
+                    {errors.businessName && (
+                      <small role="alert" className="flow-error">
+                        {errors.businessName}
+                      </small>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="ob-accordion-btn"
+                    aria-expanded={showBizMore}
+                    onClick={() => setShowBizMore((prev) => !prev)}
+                  >
+                    {showBizMore
+                      ? '− Ocultar datos fiscales'
+                      : '+ Agregar giro, RFC y régimen fiscal (opcional)'}
+                  </button>
+
+                  {showBizMore && (
+                    <div className="ob-extra-fields">
+                      <div className="flow-field">
+                        <label htmlFor={`${baseId}-activity`}>Giro del negocio</label>
+                        <div className="flow-input-box">
+                          <select
+                            id={`${baseId}-activity`}
+                            name="businessActivity"
+                            value={businessActivity}
+                            onChange={(event) => {
+                              setBusinessActivity(event.target.value);
+                              if (event.target.value !== OTHER_BUSINESS_ACTIVITY) {
+                                setBusinessActivityOther('');
+                              }
+                              clearFieldError('businessActivity');
+                            }}
+                          >
+                            <option value="">Sin especificar</option>
+                            {BUSINESS_ACTIVITIES.map((option) => (
+                              <option key={option} value={option}>
+                                {option}
                               </option>
-                              {field.options.map((option) => (
-                                <option key={option} value={option}>
-                                  {option}
-                                </option>
-                              ))}
-                            </select>
-                            {activityChoice === OTHER_BUSINESS_ACTIVITY && (
-                              <input
-                                name={`${field.name}Other`}
-                                aria-label="Escribe tu giro"
-                                placeholder="Escribe tu giro"
-                                maxLength={255}
-                                value={formState.businessActivity}
-                                disabled={submission.status === 'saving'}
-                                aria-invalid={Boolean(errors[field.name])}
-                                aria-describedby={errorId}
-                                onChange={(event) => handleFieldChange(field.name, event.target.value)}
-                                autoFocus
-                              />
-                            )}
-                          </>
-                        ) : field.mask === 'mxPhone' ? (
-                          <div className="masked-input">
-                            <span className="masked-input-prefix" aria-hidden="true">
-                              +52
-                            </span>
+                            ))}
+                            <option value={OTHER_BUSINESS_ACTIVITY}>{OTHER_BUSINESS_ACTIVITY}</option>
+                          </select>
+                        </div>
+                        {businessActivity === OTHER_BUSINESS_ACTIVITY && (
+                          <div className="flow-input-box">
                             <input
-                              id={inputId}
-                              name={field.name}
-                              type={field.type ?? 'tel'}
-                              autoComplete={field.autoComplete}
-                              inputMode={field.inputMode}
-                              placeholder={field.placeholder}
-                              value={value}
-                              disabled={submission.status === 'saving'}
-                              required={!field.optional}
-                              aria-invalid={Boolean(errors[field.name])}
-                              aria-describedby={describedBy}
-                              onChange={(event) => handleFieldChange(field.name, event.target.value)}
+                              name="businessActivityOther"
+                              type="text"
+                              aria-label="Escribe el giro del negocio"
+                              placeholder="Escribe el giro del negocio"
+                              value={businessActivityOther}
+                              onChange={(event) => setBusinessActivityOther(event.target.value)}
                             />
                           </div>
-                        ) : (
-                          <input
-                            id={inputId}
-                            name={field.name}
-                            type={field.type ?? 'text'}
-                            autoComplete={field.autoComplete}
-                            inputMode={field.inputMode}
-                            maxLength={field.maxLength}
-                            placeholder={field.placeholder}
-                            value={value}
-                            disabled={submission.status === 'saving'}
-                            required={!field.optional}
-                            aria-invalid={Boolean(errors[field.name])}
-                            aria-describedby={describedBy}
-                            onChange={(event) => handleFieldChange(field.name, event.target.value)}
-                          />
                         )}
+                      </div>
 
-                        {field.name === 'clabe' && (
-                          <span className={`ob-clabe-status${clabeReady ? ' is-valid' : ''}`} aria-live="polite">
-                            {clabeReady
-                              ? `CLABE válida · terminación ${maskClabe(normalizedClabeDigits)}`
-                              : `${normalizedClabeDigits.length}/18 dígitos`}
-                          </span>
-                        )}
-                        {field.hint && (
-                          <small id={hintId} className="field-hint">
-                            {field.hint}
-                          </small>
-                        )}
-                        {errors[field.name] && (
-                          <small id={errorId} role="alert" className="field-error">
-                            {errors[field.name]}
+                      <div className="flow-field">
+                        <label htmlFor={`${baseId}-rfc`}>RFC</label>
+                        <div className={`flow-input-box${errors.rfc ? ' is-error' : ''}`}>
+                          <input
+                            id={`${baseId}-rfc`}
+                            name="rfc"
+                            className="is-mono"
+                            type="text"
+                            maxLength={13}
+                            placeholder="Ej. GALA900101XXX"
+                            value={rfc}
+                            onChange={(event) => {
+                              setRfc(event.target.value.toUpperCase());
+                              clearFieldError('rfc');
+                            }}
+                          />
+                        </div>
+                        {errors.rfc && (
+                          <small role="alert" className="flow-error">
+                            {errors.rfc}
                           </small>
                         )}
                       </div>
-                    );
-                  })}
+
+                      <div className="flow-field">
+                        <label htmlFor={`${baseId}-taxRegime`}>Régimen fiscal</label>
+                        <div className="flow-input-box">
+                          <input
+                            id={`${baseId}-taxRegime`}
+                            name="taxRegime"
+                            type="text"
+                            placeholder="Ej. RESICO"
+                            value={taxRegime}
+                            onChange={(event) => {
+                              setTaxRegime(event.target.value);
+                              clearFieldError('taxRegime');
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </>
-            )}
+              </form>
+            </div>
 
-            {phase === 3 && (
-              <aside className="ob-review-strip" aria-label="Resumen previo al envío">
-                <h3>Confirmación rápida de tu cuenta</h3>
-                <dl className="ob-record-grid">
-                  <div>
-                    <dt>Titular</dt>
-                    <dd>{formState.name.trim() || 'Pendiente'}</dd>
-                  </div>
-                  <div>
-                    <dt>Negocio</dt>
-                    <dd>{formState.businessName.trim() || 'Pendiente'}</dd>
-                  </div>
-                  <div>
-                    <dt>RFC</dt>
-                    <dd>{formState.rfc.trim().toUpperCase() || 'Pendiente'}</dd>
-                  </div>
-                  <div>
-                    <dt>CLABE</dt>
-                    <dd>{maskClabe(formState.clabe)}</dd>
-                  </div>
-                </dl>
-              </aside>
-            )}
+            <div className="flow-footer-cta">
+              <button type="submit" form={`${baseId}-step-3`} className="flow-cta-btn">
+                Continuar
+              </button>
+            </div>
+          </>
+        )}
 
-            {submission.status === 'error' && (
-              <p role="alert" className="ob-alert">
-                {submission.message}
-              </p>
-            )}
+        {/* Step 4/4: First client (optional + Skip) */}
+        {phase === 4 && (
+          <>
+            <div className="flow-content is-balanced">
+              <form
+                id={`${baseId}-step-4`}
+                className="flow-step-wrap"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void submitOnboarding(false);
+                }}
+                noValidate
+              >
+                <header className="flow-head">
+                  <h1>¿Quieres agregar a tu primer cliente?</h1>
+                  <p>
+                    Te ahorra tiempo al cobrar. Si prefieres explorar la app primero, puedes omitirlo y
+                    agregarlo al momento de cobrar.
+                  </p>
+                </header>
 
-            {submission.status === 'success' && (
-              <p role="status" className="ob-status">
-                Registro guardado correctamente. Folio asignado: <span className="ob-folio-code">{submission.id}</span>
-              </p>
-            )}
+                <div className="flow-field-stack">
+                  <div className="flow-field">
+                    <label htmlFor={`${baseId}-cl-name`}>Nombre del cliente</label>
+                    <div className={`flow-input-box${errors['client.name'] ? ' is-error' : ''}`}>
+                      <input
+                        id={`${baseId}-cl-name`}
+                        name="client.name"
+                        type="text"
+                        placeholder="Ej. Carlos Mendoza"
+                        value={clientName}
+                        onChange={(event) => {
+                          setClientName(event.target.value);
+                          clearFieldError('client.name');
+                        }}
+                      />
+                    </div>
+                    {errors['client.name'] && (
+                      <small role="alert" className="flow-error">
+                        {errors['client.name']}
+                      </small>
+                    )}
+                  </div>
 
-            <footer className="ob-wizard-footer">
+                  <div className="flow-field">
+                    <label htmlFor={`${baseId}-cl-phone`}>Celular (10 dígitos)</label>
+                    <div className={`flow-input-box${errors['client.phone'] ? ' is-error' : ''}`}>
+                      <span className="flow-prefix-pill" aria-hidden="true">
+                        +52
+                      </span>
+                      <input
+                        id={`${baseId}-cl-phone`}
+                        name="client.phone"
+                        className="is-mono"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={12}
+                        placeholder="55 9876 5432"
+                        value={formatMxPhone(clientPhone)}
+                        onChange={(event) => {
+                          setClientPhone(mxPhoneDigits(event.target.value));
+                          clearFieldError('client.phone');
+                        }}
+                      />
+                    </div>
+                    {errors['client.phone'] && (
+                      <small role="alert" className="flow-error">
+                        {errors['client.phone']}
+                      </small>
+                    )}
+                  </div>
+
+                  <div className="flow-field">
+                    <label htmlFor={`${baseId}-cl-email`}>Correo electrónico (opcional)</label>
+                    <div className={`flow-input-box${errors['client.email'] ? ' is-error' : ''}`}>
+                      <input
+                        id={`${baseId}-cl-email`}
+                        name="client.email"
+                        type="email"
+                        inputMode="email"
+                        placeholder="carlos@ejemplo.mx"
+                        value={clientEmail}
+                        onChange={(event) => {
+                          setClientEmail(event.target.value);
+                          clearFieldError('client.email');
+                        }}
+                      />
+                    </div>
+                    {errors['client.email'] && (
+                      <small role="alert" className="flow-error">
+                        {errors['client.email']}
+                      </small>
+                    )}
+                  </div>
+
+                  {formError && (
+                    <p role="alert" className="flow-alert">
+                      {formError}
+                    </p>
+                  )}
+                </div>
+              </form>
+            </div>
+
+            <div className="flow-footer-cta">
+              <button
+                type="submit"
+                form={`${baseId}-step-4`}
+                className="flow-cta-btn"
+                disabled={!clientFilledValid}
+              >
+                Guardar cliente y continuar
+              </button>
               <button
                 type="button"
-                className="ob-btn-secondary"
-                disabled={submission.status === 'saving'}
-                onClick={() => {
-                  setSubmission({ status: 'idle' });
-                  setPhase(phase === 1 ? 'welcome' : ((phase - 1) as OnboardingStepNumber));
-                }}
+                className="flow-cta-secondary"
+                onClick={() => void submitOnboarding(true)}
               >
-                {phase === 1 ? 'Volver a bienvenida' : 'Atrás'}
+                Omitir y explorar Praxis
               </button>
-
-              {phase < 3 ? (
-                <div className="ob-footer-actions">
-                  {phase === 2 && (
-                    <button
-                      type="button"
-                      className="ob-btn-ghost"
-                      disabled={submission.status === 'saving'}
-                      onClick={handleSkipStepTwo}
-                    >
-                      Omitir este paso
-                    </button>
-                  )}
-                  <button type="button" className="ob-btn-primary" onClick={handleNextStep}>
-                    <span>Continuar</span>
-                    <ArrowRightIcon />
-                  </button>
-                </div>
-              ) : (
-                <button type="submit" className="ob-btn-primary" disabled={submission.status === 'saving'}>
-                  {submission.status === 'saving' ? 'Guardando registro...' : 'Finalizar registro'}
-                </button>
-              )}
-            </footer>
-          </form>
-        </>
-      )}
-    </section>
+            </div>
+          </>
+        )}
+      </section>
+    </div>
   );
 }

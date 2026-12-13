@@ -4,7 +4,9 @@ import {
   RecoverPinScreen,
   SignUpScreen,
   VerifyEmailScreen,
+  WelcomeIntroScreen,
   authGateway,
+  hasSeenIntro,
   type Account,
   type AuthConfig,
 } from '../modules/auth';
@@ -33,10 +35,15 @@ function resolveRoute(route: Route, auth: AuthState, config: AuthConfig): string
   if (auth.status === 'loading') return null;
 
   if (auth.status === 'anonymous') {
-    if (route.name === 'login' || route.name === 'signup' || route.name === 'recoverPin') {
+    if (
+      route.name === 'welcome' ||
+      route.name === 'login' ||
+      route.name === 'signup' ||
+      route.name === 'recoverPin'
+    ) {
       return null;
     }
-    return ROUTES.login;
+    return hasSeenIntro() ? ROUTES.login : ROUTES.welcome;
   }
 
   const { account } = auth;
@@ -165,19 +172,29 @@ export function App() {
   }
 
   switch (route.name) {
+    case 'welcome':
+      return (
+        <main className="app-flow-main">
+          <WelcomeIntroScreen
+            onStart={() => navigate(ROUTES.signup)}
+            onGoToLogin={() => navigate(ROUTES.login)}
+          />
+        </main>
+      );
     case 'login':
       return (
-        <main>
+        <main className="app-flow-main">
           <LoginScreen
             onAuthenticated={handleAuthenticated}
             onGoToSignUp={() => navigate(ROUTES.signup)}
             onGoToRecover={() => navigate(ROUTES.recoverPin)}
+            onGoToWelcome={() => navigate(ROUTES.welcome)}
           />
         </main>
       );
     case 'signup':
       return (
-        <main>
+        <main className="app-flow-main">
           <SignUpScreen
             onAuthenticated={handleAuthenticated}
             onGoToLogin={() => navigate(ROUTES.login)}
@@ -186,7 +203,7 @@ export function App() {
       );
     case 'recoverPin':
       return (
-        <main>
+        <main className="app-flow-main">
           <RecoverPinScreen
             config={config}
             onAuthenticated={handleAuthenticated}
@@ -197,7 +214,7 @@ export function App() {
     case 'verifyEmail':
       if (auth.status !== 'signedIn') return <Redirect to={ROUTES.login} />;
       return (
-        <main>
+        <main className="app-flow-main">
           <VerifyEmailScreen
             account={auth.account}
             config={config}
@@ -216,32 +233,12 @@ export function App() {
     case 'onboarding':
       if (auth.status !== 'signedIn') return <Redirect to={ROUTES.login} />;
       return (
-        <main>
-          <div className="app-onboarding-topbar">
-            <div>
-              <h1>Praxis</h1>
-              <p className="app-account-meta">Sesión iniciada como {auth.account.email}</p>
-            </div>
-            <div className="app-topbar-actions">
-              {!auth.account.emailVerified && (
-                <button
-                  type="button"
-                  className="app-topbar-link"
-                  onClick={() => navigate(ROUTES.verifyEmail)}
-                >
-                  Verificar correo
-                </button>
-              )}
-              <button
-                type="button"
-                className="app-topbar-btn"
-                onClick={() => void handleSignOut()}
-              >
-                Cerrar sesión
-              </button>
-            </div>
-          </div>
+        <main className="app-flow-main">
           <OnboardingForm
+            accountEmail={auth.account.email}
+            emailVerified={auth.account.emailVerified}
+            onVerifyEmail={() => navigate(ROUTES.verifyEmail)}
+            onSignOut={() => void handleSignOut()}
             onCreated={handleRegistered}
             onAlreadyOnboarded={() => void handleOnboardingOrDashboardAuthFailure()}
             onAuthInvalid={() => void handleOnboardingOrDashboardAuthFailure()}

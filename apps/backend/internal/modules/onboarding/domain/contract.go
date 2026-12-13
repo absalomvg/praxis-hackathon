@@ -37,12 +37,20 @@ func Build(input Input) (User, map[string]string) {
 	return user, nil
 }
 
+// HasCustomer indica si el formulario incluyó datos de un primer cliente.
+func HasCustomer(customer Customer) bool {
+	return customer.Name != "" || customer.Phone != "" || customer.Email != ""
+}
+
 // Allow repite las reglas del formulario completo sobre un usuario ya armado.
 func Allow(user User) map[string]string {
 	errors := AllowVendor(user)
+	if !HasCustomer(user.Customer) {
+		return errors
+	}
 	checkText(errors, definitions.FieldClientName, user.Customer.Name)
 	checkText(errors, definitions.FieldClientPhone, user.Customer.Phone)
-	checkText(errors, definitions.FieldClientEmail, user.Customer.Email)
+	checkOptionalText(errors, definitions.FieldClientEmail, user.Customer.Email)
 	if user.Customer.Email != "" {
 		address, err := mail.ParseAddress(user.Customer.Email)
 		if err != nil || address.Address != user.Customer.Email {
