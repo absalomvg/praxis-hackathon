@@ -409,6 +409,22 @@ export function QuickChargeHome({
           </div>
 
           <div className="v3-amount-body">
+            {method === 'CODI_PUSH' && (
+              <div className="v3-push-info" role="note" aria-label="Cómo funciona el cobro Push CoDi">
+                <span className="v3-push-info-ico" aria-hidden="true">
+                  <SmartphoneIcon />
+                </span>
+                <div className="v3-push-info-copy">
+                  <strong>Cobro directo a la app de su banco</strong>
+                  <p>
+                    Al tocar <b>Enviar Push CoDi®</b>, tu cliente recibe una notificación en su app bancaria para
+                    revisar y autorizar el pago (su celular debe estar vinculado a CoDi®). <b>Espera la confirmación
+                    aquí</b> antes de dar el pago por recibido.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Payer header + Save/Select client trigger */}
             <div>
               <div className="v3-payer-head">
