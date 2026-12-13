@@ -44,6 +44,29 @@ interface QuickChargeHomeProps {
   readonly onOpenProfile: () => void;
 }
 
+type CoDiMethod = 'CODI_QR' | 'CODI_PUSH';
+type FlowStep = 'amount' | 'concept' | 'client' | 'summary';
+
+interface ChargeFlowState {
+  readonly step: FlowStep;
+  readonly amount: string;
+  readonly concept: string;
+  readonly payerId: string;
+  readonly walkInPhone: string;
+}
+
+const FLOW_STEPS: readonly FlowStep[] = ['amount', 'concept', 'client', 'summary'];
+
+function emptyFlow(payerId = ''): ChargeFlowState {
+  return {
+    step: 'amount',
+    amount: '',
+    concept: '',
+    payerId,
+    walkInPhone: '',
+  };
+}
+
 function initialsFor(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'C';
@@ -72,13 +95,15 @@ export function QuickChargeHome({
   const baseId = useId();
   const submittingRef = useRef(false);
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const conceptInputRef = useRef<HTMLInputElement>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
 
-  const [step, setStep] = useState<'home' | 'amount'>(initialStep);
-  const [method, setMethod] = useState<'CODI_QR' | 'CODI_PUSH'>(initialMethod);
-  const [amount, setAmount] = useState('');
-  const [concept, setConcept] = useState('');
-  const [walkInPhone, setWalkInPhone] = useState('');
-  const [payerId, setPayerId] = useState<string>(initialStep === 'amount' ? selectedCustomerId : '');
+  const [inFlow, setInFlow] = useState<boolean>(initialStep === 'amount');
+  const [method, setMethod] = useState<CoDiMethod>(initialMethod);
+  const [flows, setFlows] = useState<Record<CoDiMethod, ChargeFlowState>>(() => ({
+    CODI_QR: emptyFlow(initialStep === 'amount' && initialMethod === 'CODI_QR' ? selectedCustomerId : ''),
+    CODI_PUSH: emptyFlow(initialStep === 'amount' && initialMethod === 'CODI_PUSH' ? selectedCustomerId : ''),
+  }));
 
   const [sheet, setSheet] = useState<'closed' | 'picker' | 'new-client'>('closed');
   const [newName, setNewName] = useState('');
@@ -90,12 +115,27 @@ export function QuickChargeHome({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const currentFlow = flows[method];
+  const { step: flowStep, amount, concept, payerId, walkInPhone } = currentFlow;
+
+  function patchFlow(patch: Partial<ChargeFlowState>, targetMethod: CoDiMethod = method) {
+    setFlows((prev) => ({
+      ...prev,
+      [targetMethod]: { ...prev[targetMethod], ...patch },
+    }));
+  }
+
   useEffect(() => {
-    if (step === 'amount') {
-      const timer = window.setTimeout(() => amountInputRef.current?.focus(), 120);
+    if (!inFlow) return;
+    if (flowStep === 'amount') {
+      const timer = window.setTimeout(() => amountInputRef.current?.focus(), 110);
       return () => window.clearTimeout(timer);
     }
-  }, [step]);
+    if (flowStep === 'concept') {
+      const timer = window.setTimeout(() => conceptInputRef.current?.focus(), 110);
+      return () => window.clearTimeout(timer);
+    }
+  }, [inFlow, flowStep, method]);
 
   useEffect(() => {
     if (sheet === 'closed') return;
@@ -111,17 +151,20 @@ export function QuickChargeHome({
   const selectedPhone = selectedDetail?.phone ?? '';
 
   const amountCents = pesosToCents(amount);
+  const hasValidAmount = amountCents !== null && amountCents > 0;
   const exceedsCodiThreshold = amountCents !== null && amountCents > CODI_RECOMMENDED_MAX_CENTS;
 
   const needsInlinePhone = method === 'CODI_PUSH' && mxPhoneDigits(selectedPhone).length < MX_PHONE_DIGITS;
-  const effectivePhone = mxPhoneDigits(selectedPhone).length === MX_PHONE_DIGITS
-    ? mxPhoneDigits(selectedPhone)
-    : mxPhoneDigits(walkInPhone);
+  const effectivePhone =
+    mxPhoneDigits(selectedPhone).length === MX_PHONE_DIGITS
+      ? mxPhoneDigits(selectedPhone)
+      : mxPhoneDigits(walkInPhone);
 
-  const canGenerate =
-    amountCents !== null &&
-    amountCents > 0 &&
-    (!needsInlinePhone || effectivePhone.length === MX_PHONE_DIGITS);
+  const trimmedConcept = concept.trim();
+  const hasOtherDraft = (() => {
+    const other = flows[method === 'CODI_QR' ? 'CODI_PUSH' : 'CODI_QR'];
+    return Boolean(other.amount || other.concept || other.payerId || other.walkInPhone);
+  })();
 
   const bankStatus = profile.business.codiStatus;
   const bankNotice = !profile.business.bankReady
@@ -132,12 +175,39 @@ export function QuickChargeHome({
         : 'Tu CLABE está en validación ante Banxico (hasta 5 días hábiles). Revisa el estado aquí.'
     : null;
 
-  function openAmountFlow(nextMethod: 'CODI_QR' | 'CODI_PUSH', customerId = '') {
+  function openFlow(nextMethod: CoDiMethod, customerId?: string) {
     setMethod(nextMethod);
-    setPayerId(customerId);
-    if (customerId) onSelectCustomer(customerId);
+    if (customerId !== undefined) {
+      patchFlow({ payerId: customerId, step: 'amount' }, nextMethod);
+      if (customerId) onSelectCustomer(customerId);
+    }
     setError(null);
-    setStep('amount');
+    setInFlow(true);
+  }
+
+  function handleSwitchMethod(nextMethod: CoDiMethod) {
+    if (busy || nextMethod === method) return;
+    setMethod(nextMethod);
+    setError(null);
+  }
+
+  function handleBackStep() {
+    if (busy) return;
+    setError(null);
+    if (flowStep === 'amount') {
+      setInFlow(false);
+      return;
+    }
+    const idx = FLOW_STEPS.indexOf(flowStep);
+    const prevStep = FLOW_STEPS[Math.max(idx - 1, 0)] ?? 'amount';
+    patchFlow({ step: prevStep });
+  }
+
+  function handleCancelFlow() {
+    if (busy) return;
+    setError(null);
+    patchFlow(emptyFlow());
+    setInFlow(false);
   }
 
   function handleAmountInput(raw: string) {
@@ -149,8 +219,29 @@ export function QuickChargeHome({
     if (parts[1] && parts[1].length > 2) {
       cleaned = `${parts[0]}.${parts[1].slice(0, 2)}`;
     }
-    setAmount(cleaned);
+    patchFlow({ amount: cleaned });
     setError(null);
+  }
+
+  function handleAdvanceFromAmount() {
+    if (!hasValidAmount) return;
+    setError(null);
+    patchFlow({ step: 'concept' });
+  }
+
+  function handleAdvanceFromConcept() {
+    setError(null);
+    patchFlow({ step: 'client' });
+  }
+
+  function handleAdvanceFromClient() {
+    if (method === 'CODI_PUSH' && effectivePhone.length !== MX_PHONE_DIGITS) {
+      setError('Ingresa el celular de 10 dígitos de tu cliente para enviar el Push CoDi®.');
+      phoneInputRef.current?.focus();
+      return;
+    }
+    setError(null);
+    patchFlow({ step: 'summary' });
   }
 
   async function handleQuickSaveClient(event: FormEvent<HTMLFormElement>) {
@@ -176,14 +267,16 @@ export function QuickChargeHome({
         phone: digits,
         email: newEmail.trim(),
       });
-      setPayerId(created.customerId);
+      patchFlow({ payerId: created.customerId });
       onSelectCustomer(created.customerId);
       setNewName('');
       setNewPhone('');
       setNewEmail('');
       setSheet('closed');
-      if (step === 'home') {
-        setStep('amount');
+      setError(null);
+      if (!inFlow) {
+        patchFlow({ payerId: created.customerId, step: 'amount' });
+        setInFlow(true);
       }
     } catch (err) {
       setClientError(err instanceof Error ? err.message : 'No fue posible guardar el cliente.');
@@ -192,8 +285,7 @@ export function QuickChargeHome({
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleGenerateCharge() {
     if (submittingRef.current || busy) return;
     if (!profile.business.bankReady) {
       setError('Tu CLABE aún se está activando para recibir CoDi®. Revisa el estatus en tu Perfil.');
@@ -201,10 +293,12 @@ export function QuickChargeHome({
     }
     if (amountCents === null || amountCents < 1) {
       setError('Ingresa un monto mayor a $0.00 MXN.');
+      patchFlow({ step: 'amount' });
       return;
     }
     if (method === 'CODI_PUSH' && effectivePhone.length !== MX_PHONE_DIGITS) {
       setError('Para cobrar por Push al celular ingresa un número de 10 dígitos.');
+      patchFlow({ step: 'client' });
       return;
     }
 
@@ -213,7 +307,7 @@ export function QuickChargeHome({
     setError(null);
     try {
       const resolvedConcept =
-        concept.trim().slice(0, CONCEPT_MAX_LENGTH) ||
+        trimmedConcept.slice(0, CONCEPT_MAX_LENGTH) ||
         (method === 'CODI_QR' ? 'Cobro QR CoDi' : 'Cobro CoDi');
       const result = await onCreateCharge({
         customerId: selectedCustomer?.customerId ?? '',
@@ -225,6 +319,8 @@ export function QuickChargeHome({
         dueDate: todayInMexico(),
         method,
       });
+      patchFlow(emptyFlow());
+      setInFlow(false);
       onChargeCreated(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No fue posible generar el cobro.');
@@ -234,11 +330,29 @@ export function QuickChargeHome({
     }
   }
 
+  function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (flowStep === 'amount') {
+      handleAdvanceFromAmount();
+      return;
+    }
+    if (flowStep === 'concept') {
+      handleAdvanceFromConcept();
+      return;
+    }
+    if (flowStep === 'client') {
+      handleAdvanceFromClient();
+      return;
+    }
+    void handleGenerateCharge();
+  }
+
   const repeatCustomers = customers.slice(0, 6);
+  const stepIndex = FLOW_STEPS.indexOf(flowStep);
 
   return (
     <div className="v3-home-wrap">
-      {step === 'home' ? (
+      {!inFlow ? (
         <div className="v3-home-screen">
           {bankNotice && (
             <button type="button" className="v3-status-banner" onClick={onOpenProfile}>
@@ -264,7 +378,7 @@ export function QuickChargeHome({
               <button
                 type="button"
                 className="v3-method-card is-qr"
-                onClick={() => openAmountFlow('CODI_QR')}
+                onClick={() => openFlow('CODI_QR')}
               >
                 <span className="v3-method-ico" aria-hidden="true">
                   <QrCodeIcon />
@@ -278,7 +392,7 @@ export function QuickChargeHome({
               <button
                 type="button"
                 className="v3-method-card is-push"
-                onClick={() => openAmountFlow('CODI_PUSH')}
+                onClick={() => openFlow('CODI_PUSH')}
               >
                 <span className="v3-method-ico" aria-hidden="true">
                   <SmartphoneIcon />
@@ -291,7 +405,7 @@ export function QuickChargeHome({
             </div>
           </section>
 
-          {/* Repeat clients strip (PayPal "Send again" pattern) */}
+          {/* Repeat clients strip */}
           {repeatCustomers.length > 0 && (
             <section className="v3-section" aria-label="Cobrar de nuevo">
               <div className="v3-section-head">
@@ -306,7 +420,7 @@ export function QuickChargeHome({
                     key={customer.customerId}
                     type="button"
                     className="v3-avatar-action"
-                    onClick={() => openAmountFlow('CODI_PUSH', customer.customerId)}
+                    onClick={() => openFlow('CODI_PUSH', customer.customerId)}
                   >
                     <span className="v3-avatar-dot" aria-hidden="true">
                       {initialsFor(customer.name)}
@@ -359,196 +473,301 @@ export function QuickChargeHome({
           </section>
         </div>
       ) : (
-        /* STEP 2: GIANT AMOUNT CAPTURE (NO preset chips, NO redundant receive box) */
-        <form className="v3-amount-screen" onSubmit={handleSubmit} noValidate>
-          <div className="v3-sub-topbar">
-            <button
-              type="button"
-              className="v3-icon-btn"
-              aria-label="Volver al inicio"
-              disabled={busy}
-              onClick={() => setStep('home')}
-            >
-              <ArrowLeftIcon />
-            </button>
-
-            <div className="v3-method-switch" role="group" aria-label="Método CoDi">
+        /* PROGRESSIVE 4-STEP CHARGE FLOW (AMOUNT → CONCEPT → CLIENT → SUMMARY) */
+        <form className="v3-amount-screen" onSubmit={handleFormSubmit} noValidate>
+          <div className="v3-flow-header">
+            <div className="v3-sub-topbar">
               <button
                 type="button"
-                className={method === 'CODI_QR' ? 'is-active' : ''}
+                className="v3-icon-btn"
+                aria-label={flowStep === 'amount' ? 'Volver al inicio' : 'Paso anterior'}
                 disabled={busy}
-                onClick={() => {
-                  setMethod('CODI_QR');
-                  setError(null);
-                }}
+                onClick={handleBackStep}
               >
-                QR CoDi®
+                <ArrowLeftIcon />
               </button>
+
+              <div className="v3-method-switch" role="group" aria-label="Método CoDi">
+                <button
+                  type="button"
+                  className={method === 'CODI_QR' ? 'is-active' : ''}
+                  disabled={busy}
+                  onClick={() => handleSwitchMethod('CODI_QR')}
+                >
+                  QR CoDi®
+                  {method !== 'CODI_QR' && hasOtherDraft && <span className="v3-switch-dot" aria-hidden="true" />}
+                </button>
+                <button
+                  type="button"
+                  className={method === 'CODI_PUSH' ? 'is-active' : ''}
+                  disabled={busy}
+                  onClick={() => handleSwitchMethod('CODI_PUSH')}
+                >
+                  Push celular
+                  {method !== 'CODI_PUSH' && hasOtherDraft && <span className="v3-switch-dot" aria-hidden="true" />}
+                </button>
+              </div>
+
               <button
                 type="button"
-                className={method === 'CODI_PUSH' ? 'is-active' : ''}
+                className="v3-icon-btn"
+                aria-label="Cancelar cobro"
                 disabled={busy}
-                onClick={() => {
-                  setMethod('CODI_PUSH');
-                  setError(null);
-                }}
+                onClick={handleCancelFlow}
               >
-                Push celular
+                <XIcon />
               </button>
             </div>
 
-            <button
-              type="button"
-              className="v3-icon-btn"
-              aria-label="Cancelar cobro"
-              disabled={busy}
-              onClick={() => setStep('home')}
-            >
-              <XIcon />
-            </button>
+            <div className="v3-step-track" aria-hidden="true">
+              {FLOW_STEPS.map((id, idx) => (
+                <span
+                  key={id}
+                  className={`v3-step-seg${idx <= stepIndex ? ' is-filled' : ''}`}
+                />
+              ))}
+            </div>
           </div>
 
-          <div className="v3-amount-body">
-            {method === 'CODI_PUSH' && (
-              <div className="v3-push-info" role="note" aria-label="Cómo funciona el cobro Push CoDi">
-                <span className="v3-push-info-ico" aria-hidden="true">
-                  <SmartphoneIcon />
-                </span>
-                <div className="v3-push-info-copy">
-                  <strong>Cobro directo a la app de su banco</strong>
-                  <p>
-                    Al tocar <b>Enviar Push CoDi®</b>, tu cliente recibe una notificación en su app bancaria para
-                    revisar y autorizar el pago (su celular debe estar vinculado a CoDi®). <b>Espera la confirmación
-                    aquí</b> antes de dar el pago por recibido.
-                  </p>
+          <div key={`${method}-${flowStep}`} className="v3-amount-body v3-step-panel">
+            {/* STEP 1: SOLO MONTO EN LETRAS GRANDES */}
+            {flowStep === 'amount' && (
+              <div className="v3-step-centered">
+                <div className="v3-amount-block">
+                  <label htmlFor={`${baseId}-amount`} className="v3-amount-eyebrow">
+                    Monto a cobrar
+                  </label>
+                  <div className="v3-amount-row">
+                    <div className="v3-amount-left">
+                      <span className="v3-amount-dollar" aria-hidden="true">
+                        $
+                      </span>
+                      <input
+                        ref={amountInputRef}
+                        id={`${baseId}-amount`}
+                        className="v3-amount-giant"
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        value={amount}
+                        disabled={busy}
+                        onChange={(event) => handleAmountInput(event.target.value)}
+                      />
+                    </div>
+                    <span className="v3-currency-pill">MXN</span>
+                  </div>
+                  <span className="v3-amount-footnote">
+                    0% comisión con CoDi® · directo a tu {clabeLabel}
+                  </span>
                 </div>
-              </div>
-            )}
 
-            {/* Payer header + Save/Select client trigger */}
-            <div>
-              <div className="v3-payer-head">
-                <span className="v3-payer-label">
-                  {selectedCustomer ? selectedCustomer.name : 'Cliente general'}
-                </span>
-                {selectedCustomer && (
-                  <button
-                    type="button"
-                    className="v3-text-link"
-                    disabled={busy}
-                    onClick={() => setPayerId('')}
-                  >
-                    Quitar
-                  </button>
+                {exceedsCodiThreshold && (
+                  <p role="note" className="v2-threshold-notice">
+                    En montos mayores a $8,000 MXN, el banco de tu cliente puede aplicar su límite de transferencia
+                    (MTU).
+                  </p>
                 )}
               </div>
+            )}
 
-              <button
-                type="button"
-                className="v3-payer-strip"
-                disabled={busy}
-                onClick={() => {
-                  setClientError(null);
-                  setSheet('picker');
-                }}
-              >
-                <span className="v3-payer-left">
-                  <span className="v3-payer-av" aria-hidden="true">
-                    {selectedCustomer ? initialsFor(selectedCustomer.name) : '+'}
-                  </span>
-                  <span className="v3-payer-meta">
-                    <strong>
-                      {selectedCustomer ? selectedCustomer.name : 'Guardar cliente (opcional)'}
-                    </strong>
-                    <span>
-                      {selectedCustomer
-                        ? selectedPhone
-                          ? `+52 ${formatMxPhone(mxPhoneDigits(selectedPhone))} · Toca para cambiar`
-                          : 'Toca para cambiar de cliente'
-                        : 'Toca para elegir uno guardado o registrar nuevo'}
+            {/* STEP 2: MONTO PEQUEÑO ARRIBA + CONCEPTO (OPCIONAL) */}
+            {flowStep === 'concept' && (
+              <>
+                <div className="v3-flow-recap">
+                  <button
+                    type="button"
+                    className="v3-recap-line"
+                    onClick={() => patchFlow({ step: 'amount' })}
+                    title="Editar monto"
+                  >
+                    {amountCents !== null ? `${formatMxnCents(amountCents)} MXN` : '$0.00 MXN'}
+                  </button>
+                </div>
+
+                <div className="v3-step-centered">
+                  <div className="v3-field">
+                    <label htmlFor={`${baseId}-concept`}>Concepto (opcional)</label>
+                    <div className="v3-input-box">
+                      <input
+                        ref={conceptInputRef}
+                        id={`${baseId}-concept`}
+                        type="text"
+                        maxLength={CONCEPT_MAX_LENGTH}
+                        placeholder="Ej. Revisión eléctrica"
+                        value={concept}
+                        disabled={busy}
+                        onChange={(event) => patchFlow({ concept: event.target.value })}
+                      />
+                    </div>
+                    <span className="v3-field-hint">
+                      {trimmedConcept.length}/{CONCEPT_MAX_LENGTH} caracteres · Si lo prefieres, puedes dejarlo vacío.
                     </span>
-                  </span>
-                </span>
-                <span className="v3-chev" aria-hidden="true">
-                  ›
-                </span>
-              </button>
-            </div>
-
-            {needsInlinePhone && (
-              <div className="v3-field">
-                <label htmlFor={`${baseId}-push-phone`}>Celular del cliente (10 dígitos)</label>
-                <div className="v3-input-box">
-                  <span className="v3-prefix" aria-hidden="true">
-                    +52
-                  </span>
-                  <input
-                    id={`${baseId}-push-phone`}
-                    type="tel"
-                    inputMode="numeric"
-                    maxLength={12}
-                    placeholder="55 1234 5678"
-                    value={formatMxPhone(mxPhoneDigits(walkInPhone))}
-                    disabled={busy}
-                    onChange={(event) => {
-                      setWalkInPhone(mxPhoneDigits(event.target.value));
-                      setError(null);
-                    }}
-                  />
+                  </div>
                 </div>
-              </div>
+              </>
             )}
 
-            {/* Giant clean numeric amount (NO preset chips) */}
-            <div className="v3-amount-block">
-              <label htmlFor={`${baseId}-amount`} className="v3-amount-eyebrow">
-                Monto a cobrar
-              </label>
-              <div className="v3-amount-row">
-                <div className="v3-amount-left">
-                  <span className="v3-amount-dollar" aria-hidden="true">
-                    $
-                  </span>
-                  <input
-                    ref={amountInputRef}
-                    id={`${baseId}-amount`}
-                    className="v3-amount-giant"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={amount}
-                    disabled={busy}
-                    onChange={(event) => handleAmountInput(event.target.value)}
-                  />
+            {/* STEP 3: MONTO + CONCEPTO ARRIBA + GUARDAR CLIENTE (OPCIONAL) [+ CELULAR SI PUSH] */}
+            {flowStep === 'client' && (
+              <>
+                <div className="v3-flow-recap">
+                  <button
+                    type="button"
+                    className="v3-recap-line"
+                    onClick={() => patchFlow({ step: 'amount' })}
+                    title="Editar monto"
+                  >
+                    {amountCents !== null ? `${formatMxnCents(amountCents)} MXN` : '$0.00 MXN'}
+                  </button>
+                  {trimmedConcept && (
+                    <button
+                      type="button"
+                      className="v3-recap-line"
+                      onClick={() => patchFlow({ step: 'concept' })}
+                      title="Editar concepto"
+                    >
+                      {trimmedConcept}
+                    </button>
+                  )}
                 </div>
-                <span className="v3-currency-pill">MXN</span>
-              </div>
-              <span className="v3-amount-footnote">
-                0% comisión con CoDi® · directo a tu {clabeLabel}
-              </span>
-            </div>
 
-            {exceedsCodiThreshold && (
-              <p role="note" className="v2-threshold-notice">
-                En montos mayores a $8,000 MXN, el banco de tu cliente puede aplicar su límite de transferencia
-                (MTU).
-              </p>
+                <div className="v3-step-centered">
+                  <div>
+                    <div className="v3-payer-head">
+                      <span className="v3-payer-label">
+                        {selectedCustomer ? selectedCustomer.name : 'Cliente general'}
+                      </span>
+                      {selectedCustomer && (
+                        <button
+                          type="button"
+                          className="v3-text-link"
+                          disabled={busy}
+                          onClick={() => patchFlow({ payerId: '' })}
+                        >
+                          Quitar
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="v3-payer-strip"
+                      disabled={busy}
+                      onClick={() => {
+                        setClientError(null);
+                        setSheet('picker');
+                      }}
+                    >
+                      <span className="v3-payer-left">
+                        <span className="v3-payer-av" aria-hidden="true">
+                          {selectedCustomer ? initialsFor(selectedCustomer.name) : '+'}
+                        </span>
+                        <span className="v3-payer-meta">
+                          <strong>
+                            {selectedCustomer ? selectedCustomer.name : 'Guardar cliente (opcional)'}
+                          </strong>
+                          <span>
+                            {selectedCustomer
+                              ? selectedPhone
+                                ? `+52 ${formatMxPhone(mxPhoneDigits(selectedPhone))} · Toca para cambiar`
+                                : 'Toca para cambiar de cliente'
+                              : 'Toca para elegir uno guardado o registrar nuevo'}
+                          </span>
+                        </span>
+                      </span>
+                      <span className="v3-chev" aria-hidden="true">
+                        ›
+                      </span>
+                    </button>
+                  </div>
+
+                  {needsInlinePhone && (
+                    <div className="v3-field">
+                      <label htmlFor={`${baseId}-push-phone`}>Celular del cliente (10 dígitos)</label>
+                      <div className="v3-input-box">
+                        <span className="v3-prefix" aria-hidden="true">
+                          +52
+                        </span>
+                        <input
+                          ref={phoneInputRef}
+                          id={`${baseId}-push-phone`}
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={12}
+                          placeholder="55 1234 5678"
+                          value={formatMxPhone(mxPhoneDigits(walkInPhone))}
+                          disabled={busy}
+                          onChange={(event) => {
+                            patchFlow({ walkInPhone: mxPhoneDigits(event.target.value) });
+                            setError(null);
+                          }}
+                        />
+                      </div>
+                      <span className="v3-field-hint">
+                        Necesario para enviar la notificación Push CoDi® directo a la app de su banco.
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </>
             )}
 
-            <div className="v3-field">
-              <label htmlFor={`${baseId}-concept`}>Concepto (opcional)</label>
-              <div className="v3-input-box">
-                <input
-                  id={`${baseId}-concept`}
-                  type="text"
-                  maxLength={CONCEPT_MAX_LENGTH}
-                  placeholder="Ej. Revisión eléctrica"
-                  value={concept}
-                  disabled={busy}
-                  onChange={(event) => setConcept(event.target.value)}
-                />
+            {/* STEP 4: RESUMEN DEL COBRO + GENERAR QR / ENVIAR PUSH CODI® */}
+            {flowStep === 'summary' && (
+              <div className="v3-step-centered">
+                <section className="v3-summary-card" aria-label="Resumen del cobro">
+                  <div className="v3-summary-hero">
+                    <span className="v3-summary-eyebrow">Resumen del cobro</span>
+                    <strong className="v3-summary-amount">
+                      {amountCents !== null ? formatMxnCents(amountCents) : '$0.00'} <span>MXN</span>
+                    </strong>
+                    <small>0% comisión con CoDi® · directo a tu {clabeLabel}</small>
+                  </div>
+
+                  <dl className="v3-summary-list">
+                    <div className="v3-summary-row">
+                      <dt>Método</dt>
+                      <dd>{method === 'CODI_QR' ? 'QR CoDi® presencial' : 'Push CoDi® al celular'}</dd>
+                    </div>
+
+                    {trimmedConcept && (
+                      <div className="v3-summary-row">
+                        <dt>Concepto</dt>
+                        <dd>{trimmedConcept}</dd>
+                      </div>
+                    )}
+
+                    <div className="v3-summary-row">
+                      <dt>Cliente</dt>
+                      <dd>{selectedCustomer ? selectedCustomer.name : 'Cliente general'}</dd>
+                    </div>
+
+                    {method === 'CODI_PUSH' && effectivePhone.length === MX_PHONE_DIGITS && (
+                      <div className="v3-summary-row">
+                        <dt>Celular destino</dt>
+                        <dd className="tabular">+52 {formatMxPhone(effectivePhone)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                </section>
+
+                {method === 'CODI_PUSH' && (
+                  <div className="v3-push-info" role="note" aria-label="Cómo funciona el cobro Push CoDi">
+                    <span className="v3-push-info-ico" aria-hidden="true">
+                      <SmartphoneIcon />
+                    </span>
+                    <div className="v3-push-info-copy">
+                      <strong>Cobro directo a la app de su banco</strong>
+                      <p>
+                        Al tocar <b>Enviar Push CoDi®</b>, tu cliente recibe una notificación en su app bancaria para
+                        revisar y autorizar el pago (su celular debe estar vinculado a CoDi®).{' '}
+                        <b>Espera la confirmación aquí</b> antes de dar el pago por recibido.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
+            )}
 
             {error && (
               <p role="alert" className="db-error-banner">
@@ -558,22 +777,50 @@ export function QuickChargeHome({
           </div>
 
           <div className="v3-amount-footer">
-            <button
-              type="submit"
-              className="v3-cta-primary"
-              disabled={!canGenerate || busy}
-              aria-busy={busy}
-            >
-              {busy
-                ? 'Generando cobro…'
-                : method === 'CODI_QR'
-                  ? amountCents
-                    ? `Generar QR CoDi® · ${formatMxnCents(amountCents)}`
-                    : 'Generar QR CoDi®'
-                  : amountCents
-                    ? `Enviar Push CoDi® · ${formatMxnCents(amountCents)}`
+            {flowStep === 'amount' && (
+              <button
+                type="submit"
+                className="v3-cta-primary"
+                disabled={!hasValidAmount || busy}
+              >
+                Siguiente
+              </button>
+            )}
+
+            {flowStep === 'concept' && (
+              <button
+                type="submit"
+                className="v3-cta-primary"
+                disabled={busy}
+              >
+                Siguiente
+              </button>
+            )}
+
+            {flowStep === 'client' && (
+              <button
+                type="submit"
+                className="v3-cta-primary"
+                disabled={busy}
+              >
+                Continuar
+              </button>
+            )}
+
+            {flowStep === 'summary' && (
+              <button
+                type="submit"
+                className="v3-cta-primary"
+                disabled={busy}
+                aria-busy={busy}
+              >
+                {busy
+                  ? 'Generando cobro…'
+                  : method === 'CODI_QR'
+                    ? 'Generar QR'
                     : 'Enviar Push CoDi®'}
-            </button>
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -622,7 +869,7 @@ export function QuickChargeHome({
                   type="button"
                   className={`v3-picker-row${payerId === '' ? ' is-selected' : ''}`}
                   onClick={() => {
-                    setPayerId('');
+                    patchFlow({ payerId: '' });
                     setSheet('closed');
                   }}
                 >
@@ -638,8 +885,9 @@ export function QuickChargeHome({
                       type="button"
                       className={`v3-picker-row${payerId === customer.customerId ? ' is-selected' : ''}`}
                       onClick={() => {
-                        setPayerId(customer.customerId);
+                        patchFlow({ payerId: customer.customerId });
                         onSelectCustomer(customer.customerId);
+                        setError(null);
                         setSheet('closed');
                       }}
                     >
