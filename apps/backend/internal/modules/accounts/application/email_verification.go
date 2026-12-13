@@ -71,7 +71,7 @@ func (v *EmailVerification) Send(ctx context.Context, accountID string) (string,
 		ctx,
 		account,
 		definitions.PurposeEmailVerification,
-		"Tu código de verificación en Praxis",
+		"Tu código de verificación en Kobra.la",
 		"Tu código de verificación es %s. Vence en 15 minutos.",
 	)
 }

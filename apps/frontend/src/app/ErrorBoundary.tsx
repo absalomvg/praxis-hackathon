@@ -12,7 +12,7 @@ export class ErrorBoundary extends Component<{ readonly children: ReactNode }, E
   }
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Praxis UI error:', error, info.componentStack);
+    console.error('Kobra.la UI error:', error, info.componentStack);
   }
 
   override render() {
@@ -28,7 +28,7 @@ export class ErrorBoundary extends Component<{ readonly children: ReactNode }, E
               style={{ marginTop: '12px' }}
               onClick={() => window.location.reload()}
             >
-              Recargar Praxis
+              Recargar Kobra.la
             </button>
           </div>
         </main>

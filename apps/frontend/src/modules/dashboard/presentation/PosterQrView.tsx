@@ -194,45 +194,65 @@ export function PosterQrView({
               </p>
             )}
 
-            {/* Compact live preview */}
+            {/* Compact live preview (aligned with Kobra.la counter poster) */}
             <div className="v3-poster-card" aria-label="Vista previa rápida del cartel">
-              {logoDataUrl && <img src={logoDataUrl} alt="Logo del negocio" className="v3-poster-logo" />}
-              {displayBusinessName && <h2 className="v3-poster-biz">{displayBusinessName}</h2>}
-              <span className="v3-poster-badge">PAGA AQUÍ CON CODI® · 0% COMISIÓN</span>
-
-              <div className="v3-poster-qr-frame">
-                {qrImageUrl ? (
-                  <img src={qrImageUrl} alt="Código QR CoDi fijo del negocio" className="v3-poster-qr-img" />
-                ) : (
-                  <CodiQrGraphic />
-                )}
+              <div className="v3-poster-brand-bar">
+                <img
+                  src="/brand/logo-mark-light.png"
+                  alt=""
+                  className="v3-poster-brand-mark"
+                  width={28}
+                  height={28}
+                  aria-hidden="true"
+                />
+                <span className="v3-poster-brand-word">
+                  Kobra<span>.la</span>
+                </span>
               </div>
 
-              <ol className="v3-poster-steps">
-                <li>
-                  <span className="v3-poster-num">1</span>
-                  <span>
-                    <strong>Abre tu cámara y escanea el QR</strong>, o entra a tu app bancaria en{' '}
-                    <strong>Pagar con QR CoDi®</strong>.
-                  </span>
-                </li>
-                <li>
-                  <span className="v3-poster-num">2</span>
-                  <span>
-                    Ingresa el <strong>monto que te indique el negocio</strong> y autoriza el pago.
-                  </span>
-                </li>
-                <li>
-                  <span className="v3-poster-num">3</span>
-                  <span>
-                    <strong>Espera la confirmación de pago</strong> en tu pantalla y muéstrala al negocio.
-                  </span>
-                </li>
-              </ol>
+              <div className="v3-poster-inner">
+                {logoDataUrl && <img src={logoDataUrl} alt="Logo del negocio" className="v3-poster-logo" />}
+                {displayBusinessName && <h2 className="v3-poster-biz">{displayBusinessName}</h2>}
+                <p className="v3-poster-headline">Paga aquí con CoDi®</p>
 
-              <small className="v3-poster-foot">
-                Depósito directo vía CoDi® de Banxico · Praxis ({clabeLabel})
-              </small>
+                <div className="v3-poster-qr-frame">
+                  <span className="v3-qr-corner is-tl" aria-hidden="true" />
+                  <span className="v3-qr-corner is-tr" aria-hidden="true" />
+                  <span className="v3-qr-corner is-bl" aria-hidden="true" />
+                  <span className="v3-qr-corner is-br" aria-hidden="true" />
+                  {qrImageUrl ? (
+                    <img src={qrImageUrl} alt="Código QR CoDi fijo del negocio" className="v3-poster-qr-img" />
+                  ) : (
+                    <CodiQrGraphic />
+                  )}
+                </div>
+
+                <ol className="v3-poster-steps">
+                  <li>
+                    <span className="v3-poster-num">1</span>
+                    <span>
+                      <strong>Abre tu cámara y escanea el QR</strong>, o entra a tu app bancaria en{' '}
+                      <strong>Pagar con QR CoDi®</strong>.
+                    </span>
+                  </li>
+                  <li>
+                    <span className="v3-poster-num">2</span>
+                    <span>
+                      Ingresa el <strong>monto que te indique el negocio</strong> y autoriza el pago.
+                    </span>
+                  </li>
+                  <li>
+                    <span className="v3-poster-num">3</span>
+                    <span>
+                      <strong>Espera la confirmación de pago</strong> en tu pantalla y muéstrala al negocio.
+                    </span>
+                  </li>
+                </ol>
+
+                <small className="v3-poster-foot">
+                  Depósito directo vía CoDi® de Banxico · Kobra.la ({clabeLabel})
+                </small>
+              </div>
             </div>
           </div>
 
@@ -273,45 +293,65 @@ export function PosterQrView({
             </div>
 
             <div className="v3-pdf-page" aria-label="Hoja tamaño carta lista para imprimir o guardar como PDF">
-              <div className="v3-pdf-head">
-                {logoDataUrl && <img src={logoDataUrl} alt="Logo del negocio" className="v3-poster-logo" />}
-                {displayBusinessName && <h2>{displayBusinessName}</h2>}
-                <span className="v3-poster-badge">PAGA AQUÍ CON CODI® · 0% COMISIÓN</span>
+              <div className="v3-poster-brand-bar is-pdf">
+                <img
+                  src="/brand/logo-mark-light.png"
+                  alt=""
+                  className="v3-poster-brand-mark"
+                  width={26}
+                  height={26}
+                  aria-hidden="true"
+                />
+                <span className="v3-poster-brand-word">
+                  Kobra<span>.la</span>
+                </span>
               </div>
 
-              <div className="v3-pdf-qr">
-                {qrImageUrl ? (
-                  <img src={qrImageUrl} alt="Código QR CoDi fijo para imprimir" className="v3-poster-qr-img" />
-                ) : (
-                  <CodiQrGraphic />
-                )}
+              <div className="v3-pdf-inner">
+                <div className="v3-pdf-head">
+                  {logoDataUrl && <img src={logoDataUrl} alt="Logo del negocio" className="v3-poster-logo" />}
+                  {displayBusinessName && <h2>{displayBusinessName}</h2>}
+                  <p className="v3-poster-headline">Paga aquí con CoDi®</p>
+                </div>
+
+                <div className="v3-poster-qr-frame">
+                  <span className="v3-qr-corner is-tl" aria-hidden="true" />
+                  <span className="v3-qr-corner is-tr" aria-hidden="true" />
+                  <span className="v3-qr-corner is-bl" aria-hidden="true" />
+                  <span className="v3-qr-corner is-br" aria-hidden="true" />
+                  {qrImageUrl ? (
+                    <img src={qrImageUrl} alt="Código QR CoDi fijo para imprimir" className="v3-poster-qr-img" />
+                  ) : (
+                    <CodiQrGraphic />
+                  )}
+                </div>
+
+                <ol className="v3-poster-steps">
+                  <li>
+                    <span className="v3-poster-num">1</span>
+                    <span>
+                      <strong>Abre tu cámara y escanea el QR</strong>, o entra a tu app bancaria en{' '}
+                      <strong>Pagar con QR CoDi®</strong>.
+                    </span>
+                  </li>
+                  <li>
+                    <span className="v3-poster-num">2</span>
+                    <span>
+                      Ingresa el <strong>monto que te indique el negocio</strong> y autoriza el pago.
+                    </span>
+                  </li>
+                  <li>
+                    <span className="v3-poster-num">3</span>
+                    <span>
+                      <strong>Espera la confirmación de pago</strong> en tu pantalla y muéstrala al negocio.
+                    </span>
+                  </li>
+                </ol>
+
+                <small className="v3-poster-foot">
+                  Depósito directo vía CoDi® de Banxico · Kobra.la ({clabeLabel})
+                </small>
               </div>
-
-              <ol className="v3-poster-steps">
-                <li>
-                  <span className="v3-poster-num">1</span>
-                  <span>
-                    <strong>Abre tu cámara y escanea el QR</strong>, o entra a tu app bancaria en{' '}
-                    <strong>Pagar con QR CoDi®</strong>.
-                  </span>
-                </li>
-                <li>
-                  <span className="v3-poster-num">2</span>
-                  <span>
-                    Ingresa el <strong>monto que te indique el negocio</strong> y autoriza el pago.
-                  </span>
-                </li>
-                <li>
-                  <span className="v3-poster-num">3</span>
-                  <span>
-                    <strong>Espera la confirmación de pago</strong> en tu pantalla y muéstrala al negocio.
-                  </span>
-                </li>
-              </ol>
-
-              <small className="v3-poster-foot">
-                Depósito directo vía CoDi® de Banxico · Praxis ({clabeLabel})
-              </small>
             </div>
           </div>
 
@@ -338,35 +378,48 @@ export function PosterQrView({
 
       {/* Dedicated US-Letter print layout (visible only in @media print) */}
       <div className="v3-print-sheet" aria-hidden="true">
-        <div className="v3-print-head">
-          {logoDataUrl && <img src={logoDataUrl} alt="" className="v3-print-logo" />}
-          <h1>{displayBusinessName || 'Paga aquí con CoDi®'}</h1>
-          <span className="v3-print-badge">PAGA AQUÍ CON CODI® · 0% COMISIÓN</span>
+        <div className="v3-print-brand-bar">
+          <img src="/brand/logo-mark-light.png" alt="" className="v3-print-brand-mark" />
+          <span className="v3-print-brand-word">
+            Kobra<span>.la</span>
+          </span>
         </div>
 
-        <div className="v3-print-qr">
-          {qrImageUrl ? <img src={qrImageUrl} alt="" /> : <CodiQrGraphic />}
-        </div>
+        <div className="v3-print-body">
+          <div className="v3-print-head">
+            {logoDataUrl && <img src={logoDataUrl} alt="" className="v3-print-logo" />}
+            {displayBusinessName && <p className="v3-print-biz">{displayBusinessName}</p>}
+            <h1>Paga aquí con CoDi®</h1>
+          </div>
 
-        <div className="v3-print-instructions">
-          <strong>¿Cómo pagar con CoDi® en segundos?</strong>
-          <ol>
-            <li>
-              <strong>Abre tu cámara y escanea el QR</strong>, o entra a tu app bancaria en la opción{' '}
-              <strong>Pagar con QR CoDi®</strong>.
-            </li>
-            <li>
-              <strong>Ingresa el monto exacto</strong> que te indique el negocio y autoriza el pago.
-            </li>
-            <li>
-              <strong>Espera la confirmación de pago exitoso</strong> en tu pantalla y muéstrala al negocio.
-            </li>
-          </ol>
-        </div>
+          <div className="v3-print-qr">
+            <span className="v3-qr-corner is-tl" />
+            <span className="v3-qr-corner is-tr" />
+            <span className="v3-qr-corner is-bl" />
+            <span className="v3-qr-corner is-br" />
+            {qrImageUrl ? <img src={qrImageUrl} alt="" /> : <CodiQrGraphic />}
+          </div>
 
-        <p className="v3-print-foot">
-          Pago directo e inmediato a la cuenta del negocio vía CoDi® de Banxico · Generado con Praxis ({clabeLabel})
-        </p>
+          <div className="v3-print-instructions">
+            <strong>¿Cómo pagar con CoDi® en segundos?</strong>
+            <ol>
+              <li>
+                <strong>Abre tu cámara y escanea el QR</strong>, o entra a tu app bancaria en la opción{' '}
+                <strong>Pagar con QR CoDi®</strong>.
+              </li>
+              <li>
+                <strong>Ingresa el monto exacto</strong> que te indique el negocio y autoriza el pago.
+              </li>
+              <li>
+                <strong>Espera la confirmación de pago exitoso</strong> en tu pantalla y muéstrala al negocio.
+              </li>
+            </ol>
+          </div>
+
+          <p className="v3-print-foot">
+            Pago directo e inmediato a la cuenta del negocio vía CoDi® de Banxico · Generado con Kobra.la ({clabeLabel})
+          </p>
+        </div>
       </div>
     </div>
   );

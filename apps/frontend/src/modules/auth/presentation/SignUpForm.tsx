@@ -374,7 +374,7 @@ export function SignUpForm({ gateway, onAuthenticated, onGoToLogin }: SignUpForm
                 onChange={(event) => setAcceptedPrivacy(event.target.checked)}
               />
               <span>
-                Acepto el <strong>Aviso de Privacidad</strong> de Praxis y entiendo que los pagos van directo a mi
+                Acepto el <strong>Aviso de Privacidad</strong> de Kobra.la y entiendo que los pagos van directo a mi
                 cuenta bancaria.
               </span>
             </label>

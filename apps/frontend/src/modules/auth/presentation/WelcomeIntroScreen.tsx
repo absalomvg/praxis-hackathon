@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-const INTRO_STORAGE_KEY = 'praxis_intro_seen';
+const INTRO_STORAGE_KEY = 'kobrala_intro_seen';
 const SLIDE_DURATION_MS = 2800;
 
 interface IntroSlide {
@@ -89,7 +89,7 @@ export function WelcomeIntroScreen({ onStart, onGoToLogin }: WelcomeIntroScreenP
 
   return (
     <div className="flow-stage">
-      <section className="flow-shell flow-welcome" aria-label="Bienvenida a Praxis">
+      <section className="flow-shell flow-welcome" aria-label="Bienvenida a Kobra.la">
         {SLIDES.map((slide, index) => (
           <div
             key={slide.image}
@@ -124,10 +124,17 @@ export function WelcomeIntroScreen({ onStart, onGoToLogin }: WelcomeIntroScreenP
           </div>
 
           <div className="flow-brand-lockup is-on-dark">
-            <span className="flow-brand-badge is-accent" aria-hidden="true">
-              P
+            <img
+              src="/brand/logo-mark-light.png"
+              alt=""
+              className="flow-brand-mark"
+              width={34}
+              height={34}
+              aria-hidden="true"
+            />
+            <span className="flow-brand-name">
+              Kobra<span className="flow-brand-dot">.la</span>
             </span>
-            <span className="flow-brand-name">Praxis</span>
           </div>
         </div>
 

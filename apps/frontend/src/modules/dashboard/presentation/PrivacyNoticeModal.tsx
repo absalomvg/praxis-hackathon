@@ -41,7 +41,7 @@ export function PrivacyNoticeModal({ open, onClose }: PrivacyNoticeModalProps) {
 
         <div className="v2-privacy-body">
           <p>
-            <strong>Responsable del tratamiento:</strong> Praxis es responsable del tratamiento de los datos personales
+            <strong>Responsable del tratamiento:</strong> Kobra.la es responsable del tratamiento de los datos personales
             recabados a través de esta aplicación, conforme a la Ley Federal de Protección de Datos Personales en
             Posesión de los Particulares (LFPDPPP).
           </p>
@@ -70,8 +70,8 @@ export function PrivacyNoticeModal({ open, onClose }: PrivacyNoticeModalProps) {
             <li>
               <strong>pey® (Koshi, S.A. de C.V.,</strong> con domicilio en Juan Salvador Agraz 65, Santa Fe Cuajimalpa,
               Cuajimalpa de Morelos, Ciudad de México, C.P. 05348): herramienta tecnológica de integración con CoDi® /
-              Banxico. Ni Praxis ni Koshi reciben, custodian o administran fondos; cada pago se liquida directo entre
-              bancos. Al eliminar tu cuenta en Praxis, el registro de la CLABE en pey® se conserva conforme a sus
+              Banxico. Ni Kobra.la ni Koshi reciben, custodian o administran fondos; cada pago se liquida directo entre
+              bancos. Al eliminar tu cuenta en Kobra.la, el registro de la CLABE en pey® se conserva conforme a sus
               términos operativos (<code>pey.mx/legal</code>).
             </li>
             <li>
@@ -85,11 +85,11 @@ export function PrivacyNoticeModal({ open, onClose }: PrivacyNoticeModalProps) {
             Puedes ejercer tus derechos de <strong>Acceso, Rectificación, Cancelación y Oposición (ARCO)</strong> o
             revocar tu consentimiento editando tus datos o eliminando tu cuenta directamente desde la sección{' '}
             <strong>Perfil</strong>. Para solicitudes ARCO de clientes pagadores o dudas sobre privacidad, puedes
-            contactar al correo de soporte/privacidad habilitado en tu dominio de operación de Praxis.
+            contactar al correo de soporte/privacidad habilitado en tu dominio de operación de Kobra.la.
           </p>
 
           <p className="db-muted">
-            Nota sobre marcas: CoDi® es marca registrada de Banco de México. Praxis es una plataforma independiente
+            Nota sobre marcas: CoDi® es marca registrada de Banco de México. Kobra.la es una plataforma independiente
             integrada con el API de pey®.
           </p>
         </div>

@@ -110,10 +110,17 @@ export function LoginForm({
       }
     >
       <div className="flow-brand-lockup">
-        <span className="flow-brand-badge" aria-hidden="true">
-          P
+        <img
+          src="/brand/logo-mark-dark.png"
+          alt=""
+          className="flow-brand-mark"
+          width={36}
+          height={36}
+          aria-hidden="true"
+        />
+        <span className="flow-brand-name">
+          Kobra<span className="flow-brand-dot">.la</span>
         </span>
-        <span className="flow-brand-name">Praxis</span>
       </div>
 
       <header className="flow-head">

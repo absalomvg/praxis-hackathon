@@ -271,7 +271,7 @@ export function ProfileView({
         <article className="db-card db-stack" aria-label="Confirmar eliminación de la cuenta">
           <h3>Eliminar cuenta permanentemente</h3>
           <p className="db-muted">
-            Se borrarán tu cuenta, tu historial de cobros y tus clientes en Praxis. Esta acción no se puede deshacer.
+            Se borrarán tu cuenta, tu historial de cobros y tus clientes en Kobra.la. Esta acción no se puede deshacer.
             El registro bancario asociado a tu CLABE se mantiene en el procesador de pagos (pey®) por cumplimiento operativo.
           </p>
           {deleteError && (

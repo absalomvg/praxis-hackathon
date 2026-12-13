@@ -876,7 +876,7 @@ export function DashboardWorkspace({
   return (
     <section className="db-shell v2-shell v3-shell" aria-labelledby="db-business-title">
       <h1 id="db-business-title" className="db-sr-only">
-        Praxis — {displayBrandName}
+        Kobra.la — {displayBrandName}
       </h1>
 
       <header className="db-header v2-header v3-header">
@@ -884,13 +884,20 @@ export function DashboardWorkspace({
         <button
           type="button"
           className="v3-app-brand"
-          aria-label="Praxis, ir al inicio"
+          aria-label="Kobra.la, ir al inicio"
           onClick={() => navigateTo('charge')}
         >
-          <span className="v3-app-logo" aria-hidden="true">
-            P
+          <img
+            src="/brand/logo-mark-dark.png"
+            alt=""
+            className="v3-app-logo-img"
+            width={32}
+            height={32}
+            aria-hidden="true"
+          />
+          <span className="v3-app-name">
+            Kobra<span className="v3-app-dot">.la</span>
           </span>
-          <span className="v3-app-name">Praxis</span>
         </button>
 
         {/* Unified Desktop Navigation */}

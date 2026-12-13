@@ -1,4 +1,4 @@
-/* Mobile-first Praxis Intro, Auth & Onboarding Flow Design System
+/* Mobile-first Kobra.la Intro, Auth & Onboarding Flow Design System
  * Full-bleed mobile (<= 640px), centered sleek mobile card on desktop (> 640px).
  * WCAG 2.1 AA contrast (>= 4.5:1 text, >= 3:1 borders) & >= 44px touch targets.
  */
@@ -430,11 +430,23 @@
   color: var(--flow-accent-ink);
 }
 
+.flow-brand-mark {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+}
+
 .flow-brand-name {
-  font-size: 1.12rem;
+  font-size: 1.24rem;
   font-weight: 800;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--flow-ink);
+}
+
+.flow-brand-dot {
+  color: #07b2d2;
 }
 
 .flow-head {

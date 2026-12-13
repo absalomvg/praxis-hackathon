@@ -269,7 +269,7 @@ export function OnboardingForm({
             <div className="ob-ready-photo">
               <img
                 src="/onboarding/ready-celebration.jpg"
-                alt="Profesional y clienta confirmando un cobro en Praxis"
+                alt="Profesional y clienta confirmando un cobro en Kobra.la"
               />
             </div>
 
@@ -279,7 +279,7 @@ export function OnboardingForm({
               </div>
               <div className="flow-head">
                 <h1>¡Listo, {firstName}!</h1>
-                <p>Ya puedes explorar Praxis y preparar tus cobros.</p>
+                <p>Ya puedes explorar Kobra.la y preparar tus cobros.</p>
               </div>
             </div>
 
@@ -354,7 +354,7 @@ export function OnboardingForm({
 
           <div className="flow-topbar-slot is-center">
             {phase === 'edu' ? (
-              <span className="flow-topbar-title">Cómo cobras en Praxis</span>
+              <span className="flow-topbar-title">Cómo cobras en Kobra.la</span>
             ) : typeof phase === 'number' ? (
               renderProgress(phase)
             ) : null}
@@ -652,7 +652,7 @@ export function OnboardingForm({
                   <div className="flow-trust-strip">
                     <span aria-hidden="true">🔒</span>
                     <span>
-                      Praxis nunca retiene ni custodia tu dinero. Solo guardamos los últimos 4 dígitos para
+                      Kobra.la nunca retiene ni custodia tu dinero. Solo guardamos los últimos 4 dígitos para
                       mostrarlos en tu perfil.
                     </span>
                   </div>
@@ -935,7 +935,7 @@ export function OnboardingForm({
                 className="flow-cta-secondary"
                 onClick={() => void submitOnboarding(true)}
               >
-                Omitir y explorar Praxis
+                Omitir y explorar Kobra.la
               </button>
             </div>
           </>

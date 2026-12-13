@@ -38,9 +38,9 @@ export function AuthLayout({
           {showPrivacyFooter && showPrivacy && (
             <div className="flow-privacy-box" role="region" aria-label="Resumen de Aviso de Privacidad">
               <p>
-                <strong>Aviso de Privacidad simplificado (LFPDPPP):</strong> Praxis usa tus datos únicamente para
+                <strong>Aviso de Privacidad simplificado (LFPDPPP):</strong> Kobra.la usa tus datos únicamente para
                 operar tus cobros CoDi® a través de <strong>pey®</strong> (Koshi, S.A. de C.V.).{' '}
-                <strong>Praxis nunca retiene ni custodia tu dinero</strong>: los pagos caen directo a tu CLABE. Puedes
+                <strong>Kobra.la nunca retiene ni custodia tu dinero</strong>: los pagos caen directo a tu CLABE. Puedes
                 ejercer tus derechos ARCO y eliminar tu cuenta desde tu Perfil.
               </p>
             </div>

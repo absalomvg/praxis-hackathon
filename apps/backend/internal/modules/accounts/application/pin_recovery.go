@@ -85,8 +85,8 @@ func (r *PINRecovery) Start(ctx context.Context, input PINRecoveryStartInput) (s
 		ctx,
 		account,
 		definitions.PurposePINRecovery,
-		"Recuperación de PIN en Praxis",
-		"Tu código para crear un PIN nuevo en Praxis es %s. Vence en 15 minutos.",
+		"Recuperación de PIN en Kobra.la",
+		"Tu código para crear un PIN nuevo en Kobra.la es %s. Vence en 15 minutos.",
 	)
 	if err != nil {
 		return "", nil, err

@@ -1,7 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Praxis">
-  <rect width="64" height="64" rx="16" fill="#0f172a" />
-  <path
-    d="M21 48V16h14.5c7.4 0 12.5 4.4 12.5 11.2 0 6.8-5.1 11.3-12.5 11.3H28.5V48H21zm7.5-15.8h6.4c3.4 0 5.5-1.9 5.5-5 0-3-2.1-4.9-5.5-4.9h-6.4v9.9z"
-    fill="#9bea73"
-  />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Kobra.la">
+  <rect width="64" height="64" rx="14" fill="#0B111F" />
+  <g fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="round">
+    <path d="M12 22V15a3 3 0 013-3h7" />
+    <path d="M42 12h7a3 3 0 013 3v7" />
+    <path d="M12 42v7a3 3 0 003 3h7" />
+    <path d="M42 52h7a3 3 0 003-3v-7" />
+  </g>
+  <path d="M18 17h7.5v13.2L39.2 17H48L32.8 31.8 48 47h-8.8L25.5 33.4V47H18V17z" fill="#FFFFFF" />
+  <rect x="38.5" y="16.5" width="9.5" height="9.5" fill="#07B2D2" />
+  <rect x="38.5" y="38" width="9.5" height="9.5" fill="#6264EF" />
 </svg>
