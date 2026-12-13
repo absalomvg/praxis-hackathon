@@ -4,8 +4,8 @@
   width: 100%;
   border-radius: 20px;
   overflow: hidden;
-  background: #f4f8f9;
-  border: 1px solid #e2e8f0;
+  background: rgba(237, 250, 250, 0.8);
+  border: 1px solid #bfe4e4;
   aspect-ratio: 4 / 3;
 }
 

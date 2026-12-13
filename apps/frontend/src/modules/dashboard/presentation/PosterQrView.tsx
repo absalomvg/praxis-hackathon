@@ -47,7 +47,7 @@ export function PosterQrView({
         const dataUrl = await QRCode.toDataURL(posterQr.qrString, {
           width: 560,
           margin: 2,
-          color: { dark: '#0b111f', light: '#ffffff' },
+          color: { dark: '#003d40', light: '#ffffff' },
         });
         if (active) setQrImageUrl(dataUrl);
       } catch {
@@ -198,7 +198,7 @@ export function PosterQrView({
             <div className="v3-poster-card" aria-label="Vista previa rápida del cartel">
               <div className="v3-poster-brand-bar">
                 <img
-                  src="/brand/logo-mark-light.png"
+                  src="/brand/logo-mark-dark.png"
                   alt=""
                   className="v3-poster-brand-mark"
                   width={28}
@@ -295,7 +295,7 @@ export function PosterQrView({
             <div className="v3-pdf-page" aria-label="Hoja tamaño carta lista para imprimir o guardar como PDF">
               <div className="v3-poster-brand-bar is-pdf">
                 <img
-                  src="/brand/logo-mark-light.png"
+                  src="/brand/logo-mark-dark.png"
                   alt=""
                   className="v3-poster-brand-mark"
                   width={26}
@@ -379,7 +379,7 @@ export function PosterQrView({
       {/* Dedicated US-Letter print layout (visible only in @media print) */}
       <div className="v3-print-sheet" aria-hidden="true">
         <div className="v3-print-brand-bar">
-          <img src="/brand/logo-mark-light.png" alt="" className="v3-print-brand-mark" />
+          <img src="/brand/logo-mark-dark.png" alt="" className="v3-print-brand-mark" />
           <span className="v3-print-brand-word">
             Kobra<span>.la</span>
           </span>

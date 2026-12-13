@@ -148,27 +148,27 @@ export function CodiQrGraphic() {
   return (
     <svg className="db-qr-svg" viewBox="0 0 120 120" aria-label="Código QR CoDi">
       <rect width="120" height="120" fill="#ffffff" />
-      <rect x="8" y="8" width="32" height="32" rx="4" fill="none" stroke="#151d2d" strokeWidth="6" />
-      <rect x="18" y="18" width="12" height="12" rx="1" fill="#151d2d" />
-      <rect x="80" y="8" width="32" height="32" rx="4" fill="none" stroke="#151d2d" strokeWidth="6" />
-      <rect x="90" y="18" width="12" height="12" rx="1" fill="#151d2d" />
-      <rect x="8" y="80" width="32" height="32" rx="4" fill="none" stroke="#151d2d" strokeWidth="6" />
-      <rect x="18" y="90" width="12" height="12" rx="1" fill="#151d2d" />
-      <rect x="52" y="10" width="8" height="8" fill="#151d2d" />
-      <rect x="64" y="10" width="8" height="8" fill="#151d2d" />
-      <rect x="52" y="24" width="14" height="8" fill="#151d2d" />
-      <rect x="10" y="50" width="8" height="16" fill="#151d2d" />
-      <rect x="24" y="54" width="16" height="8" fill="#151d2d" />
-      <rect x="48" y="48" width="24" height="24" rx="4" fill="#0b111f" />
-      <path d="M55 60l4 4 7-8" fill="none" stroke="#07b2d2" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-      <rect x="80" y="52" width="12" height="8" fill="#151d2d" />
-      <rect x="98" y="52" width="14" height="8" fill="#151d2d" />
-      <rect x="80" y="66" width="22" height="8" fill="#151d2d" />
-      <rect x="52" y="82" width="10" height="10" fill="#151d2d" />
-      <rect x="68" y="82" width="12" height="20" fill="#151d2d" />
-      <rect x="50" y="100" width="14" height="10" fill="#151d2d" />
-      <rect x="88" y="88" width="24" height="10" fill="#151d2d" />
-      <rect x="88" y="104" width="12" height="8" fill="#151d2d" />
+      <rect x="8" y="8" width="32" height="32" rx="4" fill="none" stroke="#003d40" strokeWidth="6" />
+      <rect x="18" y="18" width="12" height="12" rx="1" fill="#003d40" />
+      <rect x="80" y="8" width="32" height="32" rx="4" fill="none" stroke="#003d40" strokeWidth="6" />
+      <rect x="90" y="18" width="12" height="12" rx="1" fill="#003d40" />
+      <rect x="8" y="80" width="32" height="32" rx="4" fill="none" stroke="#003d40" strokeWidth="6" />
+      <rect x="18" y="90" width="12" height="12" rx="1" fill="#003d40" />
+      <rect x="52" y="10" width="8" height="8" fill="#003d40" />
+      <rect x="64" y="10" width="8" height="8" fill="#003d40" />
+      <rect x="52" y="24" width="14" height="8" fill="#003d40" />
+      <rect x="10" y="50" width="8" height="16" fill="#003d40" />
+      <rect x="24" y="54" width="16" height="8" fill="#003d40" />
+      <rect x="48" y="48" width="24" height="24" rx="4" fill="#00666a" />
+      <path d="M55 60l4 4 7-8" fill="none" stroke="#74feff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+      <rect x="80" y="52" width="12" height="8" fill="#003d40" />
+      <rect x="98" y="52" width="14" height="8" fill="#003d40" />
+      <rect x="80" y="66" width="22" height="8" fill="#003d40" />
+      <rect x="52" y="82" width="10" height="10" fill="#003d40" />
+      <rect x="68" y="82" width="12" height="20" fill="#003d40" />
+      <rect x="50" y="100" width="14" height="10" fill="#003d40" />
+      <rect x="88" y="88" width="24" height="10" fill="#003d40" />
+      <rect x="88" y="104" width="12" height="8" fill="#003d40" />
     </svg>
   );
 }

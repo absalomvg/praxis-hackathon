@@ -1,12 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Kobra.la">
-  <rect width="64" height="64" rx="14" fill="#0B111F" />
-  <g fill="none" stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="round">
+  <defs>
+    <linearGradient id="kbg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#007378" />
+      <stop offset="100%" stop-color="#00494C" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#kbg)" />
+  <g fill="none" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="square" stroke-linejoin="round">
     <path d="M12 22V15a3 3 0 013-3h7" />
     <path d="M42 12h7a3 3 0 013 3v7" />
     <path d="M12 42v7a3 3 0 003 3h7" />
     <path d="M42 52h7a3 3 0 003-3v-7" />
   </g>
   <path d="M18 17h7.5v13.2L39.2 17H48L32.8 31.8 48 47h-8.8L25.5 33.4V47H18V17z" fill="#FFFFFF" />
-  <rect x="38.5" y="16.5" width="9.5" height="9.5" fill="#07B2D2" />
-  <rect x="38.5" y="38" width="9.5" height="9.5" fill="#6264EF" />
+  <rect x="38.5" y="16.5" width="9.5" height="9.5" fill="#74FEFF" />
+  <rect x="38.5" y="38" width="9.5" height="9.5" fill="#39BAC0" />
 </svg>
