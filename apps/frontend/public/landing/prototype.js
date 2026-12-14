@@ -972,5 +972,37 @@
     render();
   });
 
+  // Mobile top navbar drawer toggle (accessible: Escape, outside click, link click)
+  const navToggle = document.getElementById('mobile-nav-toggle');
+  const navDrawer = document.getElementById('mobile-nav-drawer');
+  if (navToggle && navDrawer) {
+    function setNavOpen(open) {
+      navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      navToggle.setAttribute('aria-label', open ? 'Cerrar menú de navegación' : 'Abrir menú de navegación');
+      navDrawer.hidden = !open;
+    }
+
+    navToggle.addEventListener('click', () => {
+      const isOpen = navToggle.getAttribute('aria-expanded') === 'true';
+      setNavOpen(!isOpen);
+    });
+
+    navDrawer.addEventListener('click', (e) => {
+      if (e.target.closest('a')) setNavOpen(false);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (navDrawer.hidden) return;
+      if (!e.target.closest('.nav-wrap')) setNavOpen(false);
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !navDrawer.hidden) {
+        setNavOpen(false);
+        navToggle.focus();
+      }
+    });
+  }
+
   render();
 })();

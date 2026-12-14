@@ -876,7 +876,6 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--db-space-1);
-  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
 }
 
 .db-bottom-btn {
@@ -2600,7 +2599,7 @@
   }
 
   .v2-nav-pill {
-    min-height: 40px;
+    min-height: 44px;
     padding: 6px 14px;
     border-radius: 999px;
     background: transparent;
@@ -2826,6 +2825,32 @@
   max-width: 132px;
 }
 
+@media (max-width: 400px) {
+  .v3-header {
+    padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+    gap: 8px;
+  }
+
+  .v3-app-name {
+    font-size: 1.08rem;
+  }
+
+  .v3-app-logo-img {
+    width: 28px;
+    height: 28px;
+  }
+
+  .v3-user-menu-btn {
+    padding: 4px 6px 4px 10px;
+    gap: 7px;
+  }
+
+  .v3-user-menu-copy strong {
+    max-width: 96px;
+    font-size: 0.8rem;
+  }
+}
+
 .v3-user-clabe {
   display: inline-flex;
   align-items: center;
@@ -2968,8 +2993,8 @@
 }
 
 .v3-close-ico {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1px solid var(--db-border);
   border-radius: 999px;
