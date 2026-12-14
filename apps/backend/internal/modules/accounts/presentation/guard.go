@@ -5,6 +5,7 @@ import (
 	"contractors-platform/backend/internal/modules/accounts/definitions"
 	"contractors-platform/backend/internal/modules/accounts/domain"
 	"contractors-platform/backend/internal/platform/access"
+	"log"
 	"net/http"
 )
 
@@ -24,6 +25,7 @@ func (g *Guard) authenticate(writer http.ResponseWriter, request *http.Request) 
 	token := readSessionCookie(request)
 	account, found, err := g.sessions.Current(token)
 	if err != nil {
+		log.Printf("accounts guard: session lookup failed on %s %s: %v", request.Method, request.URL.Path, err)
 		writeJSON(writer, http.StatusInternalServerError, errorResponse{Message: definitions.MessageServerFailure})
 		return domain.Account{}, false
 	}

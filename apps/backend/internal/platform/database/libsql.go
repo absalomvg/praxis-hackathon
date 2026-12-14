@@ -37,8 +37,14 @@ func OpenLibSQL(raw string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open libsql: %w", err)
 	}
 	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(4)
-	db.SetConnMaxIdleTime(time.Minute)
+	// hranaV2 over HTTP pools TCP/TLS via http.DefaultClient, while pooling
+	// driver.Conn instances can reuse connections whose remote Hrana stream
+	// expired or closed (libsql-client-go ResetSession does not clear
+	// streamClosed). Disabling idle driver conns avoids stale-stream 500s
+	// under concurrent dashboard requests with zero extra TLS handshakes.
+	db.SetMaxOpenConns(20)
+	db.SetMaxIdleConns(0)
+	db.SetConnMaxLifetime(30 * time.Second)
 	if err := db.Ping(); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("open libsql %s: %w", parsed.Host, err)
