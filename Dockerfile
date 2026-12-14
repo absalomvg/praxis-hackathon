@@ -1,6 +1,6 @@
 # Multi-stage single container (React SPA + Go API) for Google Cloud Run.
 # Build from the repository root:
-#   docker build -t praxis:prod .
+#   docker build -t kobrala:prod .
 FROM node:22-alpine AS frontend-build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.base.json ./
@@ -8,7 +8,7 @@ COPY apps/frontend/package.json apps/frontend/
 COPY apps/backend/package.json apps/backend/
 COPY apps/edge/package.json apps/edge/
 COPY packages/contracts/package.json packages/contracts/
-RUN npm ci -w @platform/frontend -w @platform/contracts --include-workspace-root=false --ignore-scripts --no-audit --no-fund
+RUN npm ci -w @platform/frontend -w @platform/contracts --include-workspace-root=true --ignore-scripts --no-audit --no-fund
 COPY packages/contracts packages/contracts
 COPY apps/frontend apps/frontend
 RUN npm run build -w @platform/frontend

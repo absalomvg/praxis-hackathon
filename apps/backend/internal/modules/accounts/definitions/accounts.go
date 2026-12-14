@@ -5,7 +5,7 @@ package definitions
 import "time"
 
 const (
-	SessionCookieName = "praxis_session"
+	SessionCookieName = "kobrala_session"
 
 	SessionTTL      = 30 * 24 * time.Hour
 	CodeTTL         = 15 * time.Minute

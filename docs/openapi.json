@@ -4827,7 +4827,7 @@
       "cookieAuth": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "praxis_session",
+        "name": "kobrala_session",
         "description": "HttpOnly session cookie issued by /api/auth/signup, /api/auth/login, /api/auth/demo, or /api/auth/pin-recovery/confirm."
       }
     }
