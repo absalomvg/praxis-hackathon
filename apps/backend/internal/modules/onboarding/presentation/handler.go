@@ -2,6 +2,7 @@ package presentation
 
 import (
 	"contractors-platform/backend/internal/modules/onboarding/application"
+	"contractors-platform/backend/internal/modules/onboarding/definitions"
 	"contractors-platform/backend/internal/modules/onboarding/domain"
 	"encoding/json"
 	"errors"
@@ -68,7 +69,10 @@ func (handler *Handler) Create(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	if errors.Is(err, domain.ErrAlreadyOnboarded) {
-		writeJSON(writer, 409, map[string]string{"message": "Tu cuenta ya tiene un registro."})
+		writeJSON(writer, 409, map[string]string{
+			"message": definitions.MessageAlreadyOnboarded,
+			"code":    definitions.ErrorCodeAlreadyOnboarded,
+		})
 		return
 	}
 	if err != nil {

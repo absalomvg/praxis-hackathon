@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log"
 	"time"
 
 	"contractors-platform/backend/internal/modules/groups/definitions"
@@ -14,14 +15,15 @@ type Service struct {
 	members    domain.Members
 	charger    domain.Charger
 	now        func() time.Time
+	allowLinks bool
 }
 
-// NewService prepara el acto. now nil usa time.Now.
-func NewService(repository domain.Repository, members domain.Members, charger domain.Charger, now func() time.Time) *Service {
+// NewService prepara el acto. now nil usa time.Now. allowLinks acepta canales de enlace de pago.
+func NewService(repository domain.Repository, members domain.Members, charger domain.Charger, now func() time.Time, allowLinks bool) *Service {
 	if now == nil {
 		now = time.Now
 	}
-	return &Service{repository: repository, members: members, charger: charger, now: now}
+	return &Service{repository: repository, members: members, charger: charger, now: now, allowLinks: allowLinks}
 }
 
 // ListGroups devuelve los grupos del vendedor, del más reciente al más antiguo.
@@ -119,7 +121,7 @@ func (service *Service) ListSchedules(vendorID string) ([]domain.ScheduleView, e
 
 // CreateSchedule guarda la plantilla. El nombre del destino se resuelve al leer.
 func (service *Service) CreateSchedule(vendorID string, input domain.ScheduleInput) (domain.ScheduleView, map[string]string, error) {
-	input, fields := domain.ValidateSchedule(input)
+	input, fields := domain.ValidateSchedule(input, service.allowLinks)
 	if len(fields) > 0 {
 		return domain.ScheduleView{}, fields, nil
 	}
@@ -131,6 +133,39 @@ func (service *Service) CreateSchedule(vendorID string, input domain.ScheduleInp
 		Concept: input.Concept, UnitAmountCents: input.UnitAmountCents, Frequency: input.Frequency,
 		NextRunDate: input.NextRunDate, RunTime: input.RunTime, Channel: input.Channel, Active: true,
 	})
+	if err != nil {
+		return domain.ScheduleView{}, nil, err
+	}
+	view, err := service.present(vendorID, saved)
+	return view, nil, err
+}
+
+// UpdateSchedule replaces the template fields. Active and the last run stay as stored.
+func (service *Service) UpdateSchedule(vendorID, scheduleID string, input domain.ScheduleInput) (domain.ScheduleView, map[string]string, error) {
+	input, fields := domain.ValidateSchedule(input, service.allowLinks)
+	if len(fields) > 0 {
+		return domain.ScheduleView{}, fields, nil
+	}
+	if fields, err := service.requireTarget(vendorID, input.TargetType, input.TargetID); err != nil || len(fields) > 0 {
+		return domain.ScheduleView{}, fields, err
+	}
+	existing, found, err := service.repository.FindSchedule(vendorID, scheduleID)
+	if err != nil {
+		return domain.ScheduleView{}, nil, err
+	}
+	if !found {
+		return domain.ScheduleView{}, nil, domain.ErrScheduleNotFound
+	}
+	existing.Title = input.Title
+	existing.TargetType = input.TargetType
+	existing.TargetID = input.TargetID
+	existing.Concept = input.Concept
+	existing.UnitAmountCents = input.UnitAmountCents
+	existing.Frequency = input.Frequency
+	existing.NextRunDate = input.NextRunDate
+	existing.RunTime = input.RunTime
+	existing.Channel = input.Channel
+	saved, err := service.repository.UpdateSchedule(existing)
 	if err != nil {
 		return domain.ScheduleView{}, nil, err
 	}
@@ -196,13 +231,27 @@ func (service *Service) Run(ctx context.Context, vendorID, scheduleID string) (d
 	}
 	due := service.today()
 	method := domain.ChargeMethod(schedule.Channel)
+	runDate := schedule.NextRunDate
 	for _, clientID := range clientIDs {
-		_, fields, err := service.charger.Create(ctx, domain.Charge{
+		done, err := service.repository.ClaimRun(schedule.ID, runDate, vendorID, clientID)
+		if err != nil {
+			return domain.ScheduleView{}, nil, err
+		}
+		if done {
+			continue
+		}
+		chargeID, fields, err := service.charger.Create(ctx, domain.Charge{
 			VendorID: vendorID, ClientID: clientID, Concept: schedule.Concept,
 			AmountCents: schedule.UnitAmountCents, DueDate: due, Method: method,
 		})
 		if len(fields) > 0 || err != nil {
 			return domain.ScheduleView{}, fields, err
+		}
+		if chargeID == "" {
+			return domain.ScheduleView{}, nil, domain.ErrCollector
+		}
+		if err := service.repository.CompleteRun(schedule.ID, runDate, clientID, chargeID); err != nil {
+			return domain.ScheduleView{}, nil, err
 		}
 	}
 	now := service.now().UTC().Format(time.RFC3339Nano)
@@ -220,66 +269,53 @@ func (service *Service) Run(ctx context.Context, vendorID, scheduleID string) (d
 	return view, nil, err
 }
 
+// Tick ejecuta las plantillas activas cuya fecha y hora ya llegaron en America/Mexico_City.
+// Cada ejecución usa Run, así que un reintento no vuelve a cobrar a quien ya tiene cobro ese día.
+func (service *Service) Tick(ctx context.Context) (int, int, error) {
+	schedules, err := service.repository.ListActiveSchedules()
+	if err != nil {
+		return 0, 0, err
+	}
+	ran, failed := 0, 0
+	now := service.now()
+	for _, schedule := range schedules {
+		if !scheduleDue(schedule, now) {
+			continue
+		}
+		_, fields, err := service.Run(ctx, schedule.VendorID, schedule.ID)
+		if err != nil || len(fields) > 0 {
+			failed++
+			log.Printf("groups: schedule %s did not run: %v", schedule.ID, err)
+			continue
+		}
+		ran++
+	}
+	return ran, failed, nil
+}
+
+func scheduleDue(schedule domain.Schedule, now time.Time) bool {
+	if !schedule.Active || schedule.NextRunDate == "" || schedule.RunTime == "" {
+		return false
+	}
+	location, err := time.LoadLocation(definitions.Timezone)
+	if err != nil {
+		location = time.UTC
+	}
+	local := now.In(location)
+	today := local.Format(definitions.DateLayout)
+	clock := local.Format("15:04")
+	if schedule.NextRunDate < today {
+		return true
+	}
+	return schedule.NextRunDate == today && schedule.RunTime <= clock
+}
+
 // RemoveForVendor borra grupos y cobros programados. Es idempotente.
 func (service *Service) RemoveForVendor(vendorID string) error {
 	if vendorID == "" {
 		return nil
 	}
 	return service.repository.RemoveForVendor(vendorID)
-}
-
-// SeedDemo crea los dos grupos de la cuenta demo si ese vendedor todavía no tiene grupos.
-func (service *Service) SeedDemo(vendorID, clientID, clientName string) error {
-	existing, err := service.repository.ListGroups(vendorID)
-	if err != nil || len(existing) > 0 {
-		return err
-	}
-	today := service.today()
-	monthly, fields, err := service.CreateGroup(vendorID, domain.GroupInput{
-		Name: "Clientes Mensuales", Description: "Mantenimiento e iguala mensual · Día 1 de cada mes",
-		DefaultConcept: "Mensualidad de servicio", UnitAmountCents: 50000,
-		MemberIDs: []string{clientID}, DefaultFrequency: definitions.FrequencyMonthly,
-	})
-	if err != nil || len(fields) > 0 {
-		return seedErr(fields, err)
-	}
-	tower, fields, err := service.CreateGroup(vendorID, domain.GroupInput{
-		Name: "Condominio Torre Norte", Description: "Revisión eléctrica bimestral de áreas comunes",
-		DefaultConcept: "Mantenimiento Torre Norte", UnitAmountCents: 65000,
-		MemberIDs: []string{clientID}, DefaultFrequency: definitions.FrequencyBimonthly,
-	})
-	if err != nil || len(fields) > 0 {
-		return seedErr(fields, err)
-	}
-	if _, fields, err = service.CreateSchedule(vendorID, domain.ScheduleInput{
-		Title: "Mensualidad Clientes Mensuales", TargetType: definitions.TargetGroup, TargetID: monthly.ID,
-		Concept: monthly.DefaultConcept, UnitAmountCents: monthly.UnitAmountCents,
-		Frequency: definitions.FrequencyMonthly, NextRunDate: domain.AddDays(today, 3),
-		RunTime: definitions.DefaultRunTime, Channel: definitions.ChannelCodiPush,
-	}); err != nil || len(fields) > 0 {
-		return seedErr(fields, err)
-	}
-	title := "Seguimiento · " + clientName
-	_, fields, err = service.CreateSchedule(vendorID, domain.ScheduleInput{
-		Title: title, TargetType: definitions.TargetClient, TargetID: clientID,
-		Concept: "Mantenimiento preventivo", UnitAmountCents: 120000,
-		Frequency: definitions.FrequencyBiweekly, NextRunDate: domain.AddDays(today, 7),
-		RunTime: "10:00", Channel: definitions.ChannelCodiPush,
-	})
-	if tower.ID == "" {
-		return seedErr(nil, domain.ErrGroupNotFound)
-	}
-	return seedErr(fields, err)
-}
-
-func seedErr(fields map[string]string, err error) error {
-	if err != nil {
-		return err
-	}
-	if len(fields) > 0 {
-		return domain.ErrGroupNotFound
-	}
-	return nil
 }
 
 func (service *Service) known(vendorID string) error {

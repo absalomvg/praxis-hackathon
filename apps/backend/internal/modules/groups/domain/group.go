@@ -151,6 +151,12 @@ type Repository interface {
 	UpdateSchedule(schedule Schedule) (Schedule, error)
 	DeleteSchedule(vendorID, scheduleID string) error
 	RemoveForVendor(vendorID string) error
+	// ClaimRun reserva la ejecución de un cliente en una fecha. done es true cuando ese cliente ya tiene cobro.
+	ClaimRun(scheduleID, runDate, vendorID, clientID string) (done bool, err error)
+	// CompleteRun guarda el cobro creado para que un reintento no lo vuelva a pedir.
+	CompleteRun(scheduleID, runDate, clientID, chargeID string) error
+	// ListActiveSchedules devuelve las plantillas activas de todos los negocios.
+	ListActiveSchedules() ([]Schedule, error)
 }
 
 func PresentGroup(group Group) GroupView {
@@ -208,7 +214,8 @@ func ValidateGroup(input GroupInput) (GroupInput, map[string]string) {
 }
 
 // ValidateSchedule revisa la forma del cobro programado.
-func ValidateSchedule(input ScheduleInput) (ScheduleInput, map[string]string) {
+// allowLinks acepta los canales de enlace de pago; sin él solo quedan los dos CoDi de la pantalla.
+func ValidateSchedule(input ScheduleInput, allowLinks bool) (ScheduleInput, map[string]string) {
 	input.Title = strings.TrimSpace(input.Title)
 	input.TargetType = strings.TrimSpace(input.TargetType)
 	input.TargetID = strings.TrimSpace(input.TargetID)
@@ -245,7 +252,7 @@ func ValidateSchedule(input ScheduleInput) (ScheduleInput, map[string]string) {
 	if !runTimePattern.MatchString(input.RunTime) {
 		fields[definitions.FieldRunTime] = definitions.MessageRunTime
 	}
-	if !validChannel(input.Channel) {
+	if !channelAllowed(input.Channel, allowLinks) {
 		fields[definitions.FieldChannel] = definitions.MessageChannel
 	}
 	return input, fields
@@ -260,10 +267,12 @@ func validFrequency(value string) bool {
 	}
 }
 
-func validChannel(value string) bool {
+func channelAllowed(value string, allowLinks bool) bool {
 	switch value {
-	case definitions.ChannelLinkWhatsApp, definitions.ChannelCodiPush, definitions.ChannelCodiQR, definitions.ChannelPaymentLink:
+	case definitions.ChannelCodiPush, definitions.ChannelCodiQR:
 		return true
+	case definitions.ChannelLinkWhatsApp, definitions.ChannelPaymentLink:
+		return allowLinks
 	default:
 		return false
 	}

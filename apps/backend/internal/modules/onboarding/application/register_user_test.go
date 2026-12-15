@@ -7,7 +7,10 @@ import (
 	"testing"
 )
 
-type memoryUsers struct{ users map[string]domain.User }
+type memoryUsers struct {
+	users       map[string]domain.User
+	recordFails int
+}
 
 func (repository *memoryUsers) Save(user domain.User) (domain.User, error) {
 	user.ID = "vendor-1"
@@ -39,7 +42,18 @@ func (repository *memoryUsers) HasCLABE(string) (bool, error) { return false, ni
 func (repository *memoryUsers) HasOtherCLABE(string, string) (bool, error) { return false, nil }
 
 func (repository *memoryUsers) RecordBankAccount(user domain.User) (domain.User, error) {
-	return user, nil
+	if repository.recordFails > 0 {
+		repository.recordFails--
+		return domain.User{}, errors.New("locked")
+	}
+	current, found := repository.users[user.ID]
+	if !found {
+		return domain.User{}, domain.ErrNotFound
+	}
+	current.BankAccountID = user.BankAccountID
+	current.CodiStatus = user.CodiStatus
+	repository.users[user.ID] = current
+	return current, nil
 }
 
 func (repository *memoryUsers) Remove(id string) error {

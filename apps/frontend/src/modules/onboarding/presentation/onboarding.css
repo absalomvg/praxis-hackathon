@@ -228,6 +228,39 @@
   line-height: 1.2;
 }
 
+.ob-creating p {
+  margin: 0;
+  max-width: 320px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 0.95rem;
+  line-height: 1.4;
+}
+
+.ob-creating-card {
+  width: 100%;
+  max-width: 320px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  text-align: left;
+}
+
+.ob-creating-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.86rem;
+}
+
+.ob-creating-row span {
+  color: rgba(255, 255, 255, 0.72);
+}
+
 .ob-creating-bar {
   width: 100%;
   max-width: 260px;
@@ -357,6 +390,12 @@
   background: var(--flow-success-bg);
   color: var(--flow-success);
   border-color: var(--flow-success-border);
+}
+
+.ob-status-pill.is-error {
+  background: var(--flow-danger-bg);
+  color: var(--flow-danger);
+  border-color: var(--flow-danger-border);
 }
 
 @media (prefers-reduced-motion: reduce) {

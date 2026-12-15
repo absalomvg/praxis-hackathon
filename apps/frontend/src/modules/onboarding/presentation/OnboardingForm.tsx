@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { codiStatusCopy } from '../../../shared/codi-status';
 import { OnboardingError, type OnboardingGateway } from '../application/onboarding-gateway';
 import {
   BUSINESS_ACTIVITIES,
@@ -70,9 +71,7 @@ export function OnboardingForm({
 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [creatingStage, setCreatingStage] = useState<0 | 1 | 2 | 3>(0);
   const [createdRecord, setCreatedRecord] = useState<Onboarding | null>(null);
-  const [skippedClientOnSubmit, setSkippedClientOnSubmit] = useState(false);
 
   const clabeTimerRef = useRef<number | null>(null);
   const baseId = useId();
@@ -169,23 +168,13 @@ export function OnboardingForm({
 
     setErrors({});
     setFormError(null);
-    setSkippedClientOnSubmit(skipClient);
-    setCreatingStage(0);
     setPhase('creating');
 
-    const t1 = window.setTimeout(() => setCreatingStage(1), 450);
-    const t2 = window.setTimeout(() => setCreatingStage(2), 1050);
-    const t3 = window.setTimeout(() => setCreatingStage(3), 1650);
-    const minAnimation = new Promise<void>((resolve) => window.setTimeout(resolve, 2200));
-
     try {
-      const [created] = await Promise.all([gateway.create(input), minAnimation]);
+      const created = await gateway.create(input);
       setCreatedRecord(created);
       setPhase('ready');
     } catch (error) {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
       if (error instanceof OnboardingError) {
         if (error.status === 401 || error.status === 403) {
           onAuthInvalid?.();
@@ -223,7 +212,8 @@ export function OnboardingForm({
   }
 
   if (phase === 'creating') {
-    const widthPct = creatingStage === 0 ? '14%' : creatingStage === 1 ? '44%' : creatingStage === 2 ? '76%' : '100%';
+    const waiting = codiStatusCopy('not_registered');
+    const last4 = normalizedClabe.length >= 4 ? normalizedClabe.slice(-4) : '';
     return (
       <div className="flow-stage">
         <section className="flow-shell" aria-busy="true" aria-live="polite">
@@ -231,21 +221,18 @@ export function OnboardingForm({
             <div className="ob-creating-badge" aria-hidden="true">
               P
             </div>
-            <h1>Preparando tu cuenta</h1>
-            <div className="ob-creating-bar">
-              <div className="ob-creating-fill" style={{ width: widthPct }} />
+            <h1>Guardando tu cuenta</h1>
+            <p>{waiting.detail}</p>
+            <div className="ob-creating-card" role="status">
+              <div className="ob-creating-row">
+                <span>Cuenta destino</span>
+                <strong>{last4 ? `CLABE •••• ${last4}` : 'CLABE sin confirmar'}</strong>
+              </div>
+              <div className="ob-creating-row">
+                <span>Estado</span>
+                <span className="ob-status-pill">{waiting.label}</span>
+              </div>
             </div>
-            <ul className="ob-creating-steps">
-              <li className={creatingStage >= 1 ? 'is-done' : ''}>
-                {creatingStage >= 1 ? '✓ Perfil profesional guardado' : '○ Guardando tu perfil profesional'}
-              </li>
-              <li className={creatingStage >= 2 ? 'is-done' : ''}>
-                {creatingStage >= 2 ? '✓ CLABE vinculada con CoDi® / Pey' : '○ Vinculando tu CLABE con CoDi® / Pey'}
-              </li>
-              <li className={creatingStage >= 3 ? 'is-done' : ''}>
-                {creatingStage >= 3 ? '✓ Espacio de cobro listo' : '○ Preparando tu espacio de cobro'}
-              </li>
-            </ul>
           </div>
         </section>
       </div>
@@ -254,13 +241,11 @@ export function OnboardingForm({
 
   if (phase === 'ready' && createdRecord) {
     const firstName = createdRecord.name.trim().split(/\s+/)[0] || 'Listo';
-    const last4 = createdRecord.clabeLast4 || normalizedClabe.slice(-4);
-    const isBankReady = Boolean(createdRecord.bankReady);
-    const statusText = isBankReady
-      ? 'Activa para cobrar'
-      : createdRecord.codiStatus === 'PENDING' || createdRecord.codiStatus === 'PROCESSING'
-        ? 'En validación (hasta 5 días)'
-        : 'Pendiente de activar en Perfil';
+    const last4 = createdRecord.clabeLast4 || '';
+    const savedClient = createdRecord.client?.name.trim() ?? '';
+    const statusCopy = codiStatusCopy(createdRecord.codiStatus);
+    const pillClass =
+      statusCopy.tone === 'is-paid' ? ' is-active' : statusCopy.tone === 'is-overdue' ? ' is-error' : '';
 
     return (
       <div className="flow-stage">
@@ -286,29 +271,21 @@ export function OnboardingForm({
             <div className="ob-ready-card">
               <div className="ob-ready-row">
                 <span>Cuenta destino</span>
-                <strong>CLABE •••• {last4}</strong>
+                <strong>{last4 ? `CLABE •••• ${last4}` : 'CLABE sin confirmar'}</strong>
               </div>
               <div className="ob-ready-row">
-                <span>Activación Banxico / Pey</span>
-                <span className={`ob-status-pill${isBankReady ? ' is-active' : ''}`}>{statusText}</span>
+                <span>Estado</span>
+                <span className={`ob-status-pill${pillClass}`}>{statusCopy.label}</span>
               </div>
               <div className="ob-ready-row">
                 <span>Primer cliente</span>
-                <strong>
-                  {!skippedClientOnSubmit && clientName.trim()
-                    ? clientName.trim()
-                    : 'Omitido (lo puedes agregar al cobrar)'}
-                </strong>
+                <strong>{savedClient || 'Omitido (lo puedes agregar al cobrar)'}</strong>
               </div>
             </div>
 
             <div className="flow-trust-strip">
               <span aria-hidden="true">⚡</span>
-              <span>
-                {isBankReady
-                  ? 'Tu cuenta ya puede recibir cobros por QR CoDi® o al celular directo a tu banco.'
-                  : 'En cuanto Banxico active tu CLABE, podrás cobrar por QR CoDi® o al celular sin comisiones.'}
-              </span>
+              <span>{statusCopy.detail}</span>
             </div>
           </div>
 

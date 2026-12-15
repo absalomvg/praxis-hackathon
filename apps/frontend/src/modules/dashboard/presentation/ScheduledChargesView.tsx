@@ -1,10 +1,10 @@
 import { useId, useState, type FormEvent } from 'react';
 import type { CustomerRowDto } from '@platform/contracts';
 import {
-  ACTIVE_SCHEDULE_CHANNELS,
   CONCEPT_MAX_LENGTH,
   SCHEDULE_CHANNEL_LABELS,
   SCHEDULE_FREQUENCY_LABELS,
+  scheduleChannelOptions,
   customerDisplayLabel,
   formatDate,
   formatMxnCents,
@@ -39,8 +39,10 @@ interface ScheduledChargesViewProps {
   readonly customerDetails: Readonly<Record<string, CustomerProfileRecord>>;
   readonly groups: readonly ClientGroup[];
   readonly prefill?: SchedulePrefill | null;
+  readonly paymentLinks: boolean;
   readonly onClearPrefill: () => void;
   readonly onCreateSchedule: (input: ScheduledChargeInput) => Promise<void>;
+  readonly onUpdateSchedule: (scheduleId: string, input: ScheduledChargeInput) => Promise<void>;
   readonly onToggleSchedule: (scheduleId: string) => Promise<void>;
   readonly onRunNow: (schedule: ScheduledCharge) => Promise<void>;
   readonly onDeleteSchedule: (scheduleId: string) => Promise<void>;
@@ -52,8 +54,10 @@ export function ScheduledChargesView({
   customerDetails,
   groups,
   prefill,
+  paymentLinks,
   onClearPrefill,
   onCreateSchedule,
+  onUpdateSchedule,
   onToggleSchedule,
   onRunNow,
   onDeleteSchedule,
@@ -70,6 +74,7 @@ export function ScheduledChargesView({
           : '';
 
   const [formOpen, setFormOpen] = useState(Boolean(prefill));
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [targetKey, setTargetKey] = useState(initialTarget);
   const [title, setTitle] = useState('');
   const [concept, setConcept] = useState(prefill?.concept || 'Mensualidad');
@@ -129,23 +134,26 @@ export function ScheduledChargesView({
       : 1;
     const memberCount = Math.max(1, activeMembers);
 
+    const input: ScheduledChargeInput = {
+      title: title.trim() || `${concept.trim()} · ${targetName}`,
+      targetType: isGroup ? 'group' : 'client',
+      targetId: rawId,
+      targetName,
+      memberCount,
+      concept: concept.trim(),
+      unitAmountCents: amountCents,
+      frequency,
+      nextRunDate,
+      runTime,
+      channel,
+    };
     setSaving(true);
     setError(null);
     try {
-      await onCreateSchedule({
-        title: title.trim() || `${concept.trim()} · ${targetName}`,
-        targetType: isGroup ? 'group' : 'client',
-        targetId: rawId,
-        targetName,
-        memberCount,
-        concept: concept.trim(),
-        unitAmountCents: amountCents,
-        frequency,
-        nextRunDate,
-        runTime,
-        channel,
-      });
+      if (editingId) await onUpdateSchedule(editingId, input);
+      else await onCreateSchedule(input);
       setFormOpen(false);
+      setEditingId(null);
       setTitle('');
       setError(null);
       onClearPrefill();
@@ -154,6 +162,21 @@ export function ScheduledChargesView({
     } finally {
       setSaving(false);
     }
+  }
+
+  function startEdit(item: ScheduledCharge) {
+    const offered = scheduleChannelOptions(paymentLinks).some((option) => option.id === item.channel);
+    setEditingId(item.scheduleId);
+    setTargetKey(`${item.targetType}:${item.targetId}`);
+    setTitle(item.title);
+    setConcept(item.concept);
+    setAmount((item.unitAmountCents / 100).toFixed(2));
+    setFrequency(item.frequency);
+    setNextRunDate(item.nextRunDate);
+    setRunTime(item.runTime);
+    setChannel(offered ? item.channel : 'CODI_PUSH');
+    setFormOpen(true);
+    setError(null);
   }
 
   async function handleExecuteNow(schedule: ScheduledCharge) {
@@ -178,7 +201,10 @@ export function ScheduledChargesView({
           type="button"
           className="db-btn-accent"
           onClick={() => {
-            setFormOpen((open) => !open);
+            setFormOpen((open) => {
+              if (open) setEditingId(null);
+              return !open;
+            });
             setError(null);
           }}
         >
@@ -210,10 +236,10 @@ export function ScheduledChargesView({
       )}
 
       {formOpen && (
-        <form className="db-card db-stack" onSubmit={handleSubmit} noValidate aria-label="Nuevo cobro programado">
+        <form className="db-card db-stack" onSubmit={handleSubmit} noValidate aria-label={editingId ? 'Editar cobro programado' : 'Nuevo cobro programado'}>
           <div>
-            <h3>Nueva plantilla de cobro recurrente</h3>
-            <p className="db-muted">Elige un cliente o grupo, la frecuencia y el método CoDi® para generarlo con un toque.</p>
+            <h3>{editingId ? 'Editar cobro programado' : 'Nueva plantilla de cobro recurrente'}</h3>
+            <p className="db-muted">Elige un cliente o grupo, la frecuencia y el canal. Guardar no cobra a nadie.</p>
           </div>
 
           <div className="db-form-grid">
@@ -290,13 +316,13 @@ export function ScheduledChargesView({
             </div>
 
             <div className="form-field">
-              <label htmlFor={`${baseId}-channel`}>Método CoDi®</label>
+              <label htmlFor={`${baseId}-channel`}>Canal</label>
               <select
                 id={`${baseId}-channel`}
                 value={channel}
                 onChange={(e) => setChannel(e.target.value as ScheduleDeliveryChannel)}
               >
-                {ACTIVE_SCHEDULE_CHANNELS.map((item) => (
+                {scheduleChannelOptions(paymentLinks).map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.label}
                   </option>
@@ -346,7 +372,7 @@ export function ScheduledChargesView({
           <div className="db-row-actions">
             <button type="submit" className="db-btn-accent" disabled={saving}>
               <CalendarClockIcon />
-              <span>{saving ? 'Guardando…' : 'Guardar programación'}</span>
+              <span>{saving ? 'Guardando…' : editingId ? 'Guardar cambios' : 'Guardar programación'}</span>
             </button>
             <button
               type="button"
@@ -354,6 +380,7 @@ export function ScheduledChargesView({
               disabled={saving}
               onClick={() => {
                 setFormOpen(false);
+                setEditingId(null);
                 onClearPrefill();
               }}
             >
@@ -416,6 +443,9 @@ export function ScheduledChargesView({
                     >
                       <BoltIcon />
                       <span>{busy ? 'Generando…' : 'Generar ahora'}</span>
+                    </button>
+                    <button type="button" className="db-action-btn" onClick={() => startEdit(item)}>
+                      Editar
                     </button>
                     <button
                       type="button"

@@ -56,6 +56,7 @@ printf '%s' 'eyJ...'       | gcloud secrets create KOBRALA_TURSO_TOKEN --data-fi
 printf '%s' 're_...'       | gcloud secrets create KOBRALA_SMTP_PASSWORD --data-file=-
 printf '%s' '<pey_key>'    | gcloud secrets create KOBRALA_PEY_API_KEY --data-file=-
 printf '%s' '<pey_whsec>'  | gcloud secrets create KOBRALA_PEY_WEBHOOK_SECRET --data-file=-
+printf '%s' '<tick>'       | gcloud secrets create KOBRALA_SCHEDULE_TICK_SECRET --data-file=-
 ```
 
 Asegúrate de otorgar el rol `roles/secretmanager.secretAccessor` a la cuenta de servicio que usa Cloud Run.
@@ -78,11 +79,23 @@ gcloud run deploy kobrala \
   --min-instances 0 \
   --max-instances 5 \
   --set-env-vars "AUTH_MODE=strict,PEY_API_URL=https://api.pey.mx,SMTP_HOST=smtp.resend.com,SMTP_PORT=587,SMTP_USERNAME=resend,MAIL_FROM=Kobra.la <no-reply@tudominio.mx>" \
-  --set-secrets "DATABASE_URL=KOBRALA_DATABASE_URL:latest,TURSO_AUTH_TOKEN=KOBRALA_TURSO_TOKEN:latest,SMTP_PASSWORD=KOBRALA_SMTP_PASSWORD:latest,PEY_API_KEY=KOBRALA_PEY_API_KEY:latest,PEY_WEBHOOK_SECRET=KOBRALA_PEY_WEBHOOK_SECRET:latest"
+  --set-secrets "DATABASE_URL=KOBRALA_DATABASE_URL:latest,TURSO_AUTH_TOKEN=KOBRALA_TURSO_TOKEN:latest,SMTP_PASSWORD=KOBRALA_SMTP_PASSWORD:latest,PEY_API_KEY=KOBRALA_PEY_API_KEY:latest,PEY_WEBHOOK_SECRET=KOBRALA_PEY_WEBHOOK_SECRET:latest,SCHEDULE_TICK_SECRET=KOBRALA_SCHEDULE_TICK_SECRET:latest"
 ```
 
 Una vez publicada la URL HTTPS (ej. `https://kobrala-xxxx-uc.a.run.app`), registra el webhook en el portal de **Pey**:
 - `https://kobrala-xxxx-uc.a.run.app/api/webhooks/pey`
+
+El reloj de cobros programados no vive dentro del proceso: Cloud Run puede quedar en cero instancias. Crea un job que llama el tick cada minuto, con el mismo secreto `SCHEDULE_TICK_SECRET`:
+
+```bash
+gcloud scheduler jobs create http kobrala-schedules \
+  --location us-central1 \
+  --schedule "* * * * *" \
+  --time-zone "America/Mexico_City" \
+  --uri "https://kobrala-xxxx-uc.a.run.app/internal/schedules/tick" \
+  --http-method POST \
+  --headers "Authorization=Bearer <SCHEDULE_TICK_SECRET>"
+```
 
 *(Nota: los enlaces de pago se mantienen desactivados por defecto; solo si decides habilitarlos con `PEY_ALLOW_PAYMENT_LINKS=true`, agrega también `PAYMENT_SUCCESS_URL` y `PAYMENT_BACK_URL` apuntando a tu URL HTTPS.)*
 

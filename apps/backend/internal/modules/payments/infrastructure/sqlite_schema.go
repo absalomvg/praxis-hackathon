@@ -42,6 +42,20 @@ func paymentMigrations() []database.Migration {
 				`UPDATE payments SET paid_cents = amount_cents WHERE status = '` + definitions.ChargePaid + `'`,
 			},
 		},
+		{
+			Version: 5,
+			Name:    "poster_qrs",
+			Statements: []string{
+				`CREATE TABLE poster_qrs (
+					pey_id TEXT PRIMARY KEY,
+					vendor_id TEXT NOT NULL,
+					concept TEXT NOT NULL,
+					qr_string TEXT NOT NULL,
+					bank_account_id TEXT NOT NULL,
+					created_at TEXT NOT NULL)`,
+				`CREATE INDEX poster_qrs_vendor ON poster_qrs(vendor_id)`,
+			},
+		},
 	}
 }
 

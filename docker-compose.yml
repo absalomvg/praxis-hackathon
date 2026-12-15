@@ -18,7 +18,7 @@ services:
       PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-}
       PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-https://example.com/payments/success}
       PAYMENT_BACK_URL: ${PAYMENT_BACK_URL:-https://example.com/payments/back}
-      AUTH_MODE: ${AUTH_MODE:-demo}
+      AUTH_MODE: ${AUTH_MODE:-strict}
     ports:
       - "${BACKEND_PORT:-3001}:3001"
     volumes:
@@ -63,7 +63,7 @@ services:
       PEY_WEBHOOK_SECRET: ${PEY_WEBHOOK_SECRET:-}
       PAYMENT_SUCCESS_URL: ${PAYMENT_SUCCESS_URL:-https://example.com/payments/success}
       PAYMENT_BACK_URL: ${PAYMENT_BACK_URL:-https://example.com/payments/back}
-      AUTH_MODE: ${AUTH_MODE:-demo}
+      AUTH_MODE: ${AUTH_MODE:-strict}
     ports:
       - "${API_PORT:-8080}:8080"
 

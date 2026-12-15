@@ -68,6 +68,7 @@ export interface GroupsGateway {
 export interface SchedulesGateway {
   list(contractorId: string, signal?: AbortSignal): Promise<ScheduledCharge[]>;
   create(contractorId: string, input: ScheduledChargeInput): Promise<ScheduledCharge>;
+  update(contractorId: string, scheduleId: string, input: ScheduledChargeInput): Promise<ScheduledCharge>;
   pause(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
   resume(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;
   run(contractorId: string, scheduleId: string): Promise<ScheduledCharge>;

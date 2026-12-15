@@ -149,7 +149,7 @@ export function ActiveChargeView({
         {method === 'PAYMENT_LINK' && (
           <div className="v2-link-stage">
             <p className="v2-scan-instruction">
-              Comparte este enlace para que tu cliente pague con CoDi®, tarjeta, Apple Pay o Google Pay.
+              Comparte este enlace. Pey cobra la tarjeta; el dinero no llega a tu CLABE.
             </p>
             {paymentLinkUrl && (
               <div className="v2-link-box" aria-label="Enlace de pago generado">
@@ -175,13 +175,23 @@ export function ActiveChargeView({
 
         {attemptExpired && (
           <button type="button" className="db-btn-accent" disabled={renewing} onClick={() => void handleRenew()}>
-            {renewing ? 'Generando nuevo cobro…' : method === 'CODI_PUSH' ? 'Reenviar solicitud CoDi®' : 'Generar nuevo QR CoDi®'}
+            {renewing
+              ? 'Generando nuevo cobro…'
+              : method === 'PAYMENT_LINK'
+                ? 'Generar nuevo enlace'
+                : method === 'CODI_PUSH'
+                  ? 'Reenviar solicitud CoDi®'
+                  : 'Generar nuevo QR CoDi®'}
           </button>
         )}
 
         <div className="v2-clabe-reassure">
           <ShieldCheckIcon />
-          <span>Cae directo a tu cuenta CLABE {clabeLabel} · 0% comisión CoDi® (Banxico)</span>
+          <span>
+            {method === 'PAYMENT_LINK'
+              ? 'Este enlace lo cobra Pey. No cae en tu CLABE.'
+              : `Cae directo a tu cuenta CLABE ${clabeLabel} · 0% comisión CoDi® (Banxico)`}
+          </span>
         </div>
       </article>
 

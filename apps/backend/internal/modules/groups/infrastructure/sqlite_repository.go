@@ -61,6 +61,19 @@ func migrations() []database.Migration {
 				updated_at TEXT NOT NULL)`,
 			`CREATE INDEX schedules_vendor_id ON schedules(vendor_id)`,
 		},
+	}, {
+		Version: 2,
+		Name:    "schedule_runs",
+		Statements: []string{
+			`CREATE TABLE schedule_runs (
+				schedule_id TEXT NOT NULL,
+				run_date TEXT NOT NULL,
+				client_id TEXT NOT NULL,
+				vendor_id TEXT NOT NULL,
+				charge_id TEXT NOT NULL DEFAULT '',
+				PRIMARY KEY (schedule_id, run_date, client_id))`,
+			`CREATE INDEX schedule_runs_vendor ON schedule_runs(vendor_id)`,
+		},
 	}}
 }
 
@@ -183,11 +196,57 @@ func (repository *SQLiteRepository) UpdateSchedule(schedule domain.Schedule) (do
 }
 
 func (repository *SQLiteRepository) DeleteSchedule(vendorID, scheduleID string) error {
-	result, err := repository.db.Exec(`DELETE FROM schedules WHERE vendor_id = ? AND id = ?`, vendorID, scheduleID)
+	transaction, err := repository.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = transaction.Rollback() }()
+	result, err := transaction.Exec(`DELETE FROM schedules WHERE vendor_id = ? AND id = ?`, vendorID, scheduleID)
+	if err != nil {
+		return err
+	}
+	if err := affected(result, domain.ErrScheduleNotFound); err != nil {
+		return err
+	}
+	if _, err := transaction.Exec(`DELETE FROM schedule_runs WHERE schedule_id = ?`, scheduleID); err != nil {
+		return err
+	}
+	return transaction.Commit()
+}
+
+func (repository *SQLiteRepository) ClaimRun(scheduleID, runDate, vendorID, clientID string) (bool, error) {
+	if _, err := repository.db.Exec(`INSERT OR IGNORE INTO schedule_runs (schedule_id, run_date, client_id, vendor_id, charge_id)
+		VALUES (?, ?, ?, ?, '')`, scheduleID, runDate, clientID, vendorID); err != nil {
+		return false, err
+	}
+	var chargeID string
+	err := repository.db.QueryRow(`SELECT charge_id FROM schedule_runs WHERE schedule_id = ? AND run_date = ? AND client_id = ?`,
+		scheduleID, runDate, clientID).Scan(&chargeID)
+	if err != nil {
+		return false, err
+	}
+	return chargeID != "", nil
+}
+
+func (repository *SQLiteRepository) CompleteRun(scheduleID, runDate, clientID, chargeID string) error {
+	if chargeID == "" {
+		return domain.ErrCollector
+	}
+	result, err := repository.db.Exec(`UPDATE schedule_runs SET charge_id = ? WHERE schedule_id = ? AND run_date = ? AND client_id = ? AND charge_id = ''`,
+		chargeID, scheduleID, runDate, clientID)
 	if err != nil {
 		return err
 	}
 	return affected(result, domain.ErrScheduleNotFound)
+}
+
+func (repository *SQLiteRepository) ListActiveSchedules() ([]domain.Schedule, error) {
+	rows, err := repository.db.Query(`SELECT ` + scheduleColumns + ` FROM schedules WHERE active = 1 ORDER BY next_run_date, run_time, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanSchedules(rows)
 }
 
 func (repository *SQLiteRepository) RemoveForVendor(vendorID string) error {
@@ -196,6 +255,9 @@ func (repository *SQLiteRepository) RemoveForVendor(vendorID string) error {
 		return err
 	}
 	defer func() { _ = transaction.Rollback() }()
+	if _, err := transaction.Exec(`DELETE FROM schedule_runs WHERE vendor_id = ?`, vendorID); err != nil {
+		return err
+	}
 	if _, err := transaction.Exec(`DELETE FROM schedules WHERE vendor_id = ?`, vendorID); err != nil {
 		return err
 	}

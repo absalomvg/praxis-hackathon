@@ -2,51 +2,59 @@ package infrastructure
 
 import (
 	"contractors-platform/backend/internal/modules/accounts/domain"
+	"contractors-platform/backend/internal/platform/database"
 	"database/sql"
 	"errors"
 	"strings"
 	"time"
 )
 
-func accountsSchema() string {
-	return `
-CREATE TABLE IF NOT EXISTS accounts (
-	id                TEXT PRIMARY KEY,
-	email             TEXT NOT NULL,
-	phone             TEXT NOT NULL,
-	pin_hash          TEXT NOT NULL,
-	contractor_id     TEXT,
-	email_verified_at TEXT,
-	failed_logins     INTEGER NOT NULL DEFAULT 0,
-	locked_until      TEXT,
-	is_demo           INTEGER NOT NULL DEFAULT 0,
-	created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-CREATE UNIQUE INDEX IF NOT EXISTS accounts_email_unique ON accounts(email);
-CREATE UNIQUE INDEX IF NOT EXISTS accounts_phone_unique ON accounts(phone);
-CREATE UNIQUE INDEX IF NOT EXISTS accounts_contractor_unique ON accounts(contractor_id) WHERE contractor_id IS NOT NULL;
+const migrationModule = "accounts"
 
-CREATE TABLE IF NOT EXISTS sessions (
-	token_hash TEXT PRIMARY KEY,
-	account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-	expires_at TEXT NOT NULL,
-	created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-CREATE INDEX IF NOT EXISTS sessions_account_idx ON sessions(account_id);
+func accountsSchema() []string {
+	return []string{
+		`CREATE TABLE IF NOT EXISTS accounts (
+			id                TEXT PRIMARY KEY,
+			email             TEXT NOT NULL,
+			phone             TEXT NOT NULL,
+			pin_hash          TEXT NOT NULL,
+			contractor_id     TEXT,
+			email_verified_at TEXT,
+			failed_logins     INTEGER NOT NULL DEFAULT 0,
+			locked_until      TEXT,
+			is_demo           INTEGER NOT NULL DEFAULT 0,
+			created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS accounts_email_unique ON accounts(email)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS accounts_phone_unique ON accounts(phone)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS accounts_contractor_unique ON accounts(contractor_id) WHERE contractor_id IS NOT NULL`,
+		`CREATE TABLE IF NOT EXISTS sessions (
+			token_hash TEXT PRIMARY KEY,
+			account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+			expires_at TEXT NOT NULL,
+			created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`,
+		`CREATE INDEX IF NOT EXISTS sessions_account_idx ON sessions(account_id)`,
+		`CREATE TABLE IF NOT EXISTS auth_codes (
+			id          TEXT PRIMARY KEY,
+			account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+			purpose     TEXT NOT NULL,
+			code_hash   TEXT NOT NULL,
+			salt        TEXT NOT NULL,
+			attempts    INTEGER NOT NULL DEFAULT 0,
+			expires_at  TEXT NOT NULL,
+			consumed_at TEXT,
+			created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`,
+		`CREATE INDEX IF NOT EXISTS auth_codes_lookup_idx ON auth_codes(account_id, purpose, created_at)`,
+	}
+}
 
-CREATE TABLE IF NOT EXISTS auth_codes (
-	id          TEXT PRIMARY KEY,
-	account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
-	purpose     TEXT NOT NULL,
-	code_hash   TEXT NOT NULL,
-	salt        TEXT NOT NULL,
-	attempts    INTEGER NOT NULL DEFAULT 0,
-	expires_at  TEXT NOT NULL,
-	consumed_at TEXT,
-	created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-);
-CREATE INDEX IF NOT EXISTS auth_codes_lookup_idx ON auth_codes(account_id, purpose, created_at);
-`
+// accountMigrations is the accounts schema history. Version 1 is the existing
+// tables and is idempotent, so a database that already has them only records the version.
+func accountMigrations() []database.Migration {
+	return []database.Migration{{
+		Version:    1,
+		Name:       "baseline",
+		Statements: accountsSchema(),
+	}}
 }
 
 // SQLiteRepository persists accounts, sessions, and auth codes in SQLite.
@@ -54,9 +62,9 @@ type SQLiteRepository struct {
 	db *sql.DB
 }
 
-// NewSQLiteRepository ensures the accounts schema exists and returns a SQLiteRepository.
+// NewSQLiteRepository applies the accounts migrations and returns a SQLiteRepository.
 func NewSQLiteRepository(db *sql.DB) (*SQLiteRepository, error) {
-	if _, err := db.Exec(accountsSchema()); err != nil {
+	if err := database.Migrate(db, migrationModule, accountMigrations()); err != nil {
 		return nil, err
 	}
 	return &SQLiteRepository{db: db}, nil

@@ -1,5 +1,5 @@
 // Package accounts manages user sign-up, login, sessions, email verification,
-// PIN recovery, demo account seeding, and access guards.
+// PIN recovery, and access guards.
 package accounts
 
 import (
@@ -28,7 +28,6 @@ type Deps struct {
 type Module struct {
 	Guard  access.Guard
 	Owners *application.Owners
-	Demo   *application.Demo
 }
 
 // Register mounts all /api/auth/* routes on mux and returns the module public API.
@@ -52,16 +51,14 @@ func Register(mux *http.ServeMux, deps Deps) Module {
 	logIn := application.NewLogIn(deps.Repository, hasher, sessions, deps.Policy, clock)
 	recovery := application.NewPINRecovery(deps.Repository, hasher, sessions, verification, deps.Policy, clock)
 	owners := application.NewOwners(deps.Repository)
-	demo := application.NewDemo(deps.Repository, hasher, sessions, deps.Policy, clock)
 	deletion := application.NewAccountDeletion(deps.Repository, deps.Erasure)
 	guard := presentation.NewGuard(sessions, deps.Policy)
 
-	handler := presentation.New(signUp, logIn, sessions, verification, recovery, demo, deletion, guard, deps.Policy, clock)
+	handler := presentation.New(signUp, logIn, sessions, verification, recovery, deletion, guard, deps.Policy, clock)
 
 	mux.HandleFunc("GET /api/auth/config", handler.Config)
 	mux.HandleFunc("POST /api/auth/signup", handler.SignUp)
 	mux.HandleFunc("POST /api/auth/login", handler.LogIn)
-	mux.HandleFunc("POST /api/auth/demo", handler.LogInDemo)
 	mux.HandleFunc("POST /api/auth/logout", handler.LogOut)
 	mux.HandleFunc("DELETE /api/auth/account", handler.SessionOnly(handler.DeleteAccount))
 	mux.HandleFunc("GET /api/auth/session", handler.Session)
@@ -73,7 +70,6 @@ func Register(mux *http.ServeMux, deps Deps) Module {
 	return Module{
 		Guard:  guard,
 		Owners: owners,
-		Demo:   demo,
 	}
 }
 

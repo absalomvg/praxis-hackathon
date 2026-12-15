@@ -17,10 +17,12 @@ import (
 	"contractors-platform/backend/internal/modules/payments"
 	paymentsdomain "contractors-platform/backend/internal/modules/payments/domain"
 	paymentsinfra "contractors-platform/backend/internal/modules/payments/infrastructure"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -36,6 +38,10 @@ type Dependencies struct {
 	Collector      paymentsdomain.Collector
 	Links          paymentsdomain.Links
 	WebhookSecret  string
+	// ScheduleTickSecret autoriza POST /internal/schedules/tick. Vacío rechaza el reloj.
+	ScheduleTickSecret string
+	// Ready comprueba la base. Nil mantiene el health de los tests en memoria.
+	Ready func(context.Context) error
 	// ProContractorIDs son los negocios con plan pro (asignación administrativa, sin cobro).
 	ProContractorIDs []string
 	// PeyEnabled exige webhooks firmados: sin WebhookSecret se rechazan todos.
@@ -94,15 +100,19 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 
 	eraser := &accountErasure{}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", func(writer http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /api/health", func(writer http.ResponseWriter, request *http.Request) {
+		if deps.Ready != nil {
+			if err := deps.Ready(request.Context()); err != nil {
+				log.Printf("health: database ping failed: %v", err)
+				writer.Header().Set("Content-Type", "application/json")
+				writer.WriteHeader(http.StatusServiceUnavailable)
+				_ = json.NewEncoder(writer).Encode(healthResponse{Status: "unavailable"})
+				return
+			}
+		}
 		writer.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(writer).Encode(healthResponse{Status: "ok"})
 	})
-	mux.HandleFunc("GET /api/contractors", func(writer http.ResponseWriter, _ *http.Request) {
-		writer.Header().Set("Content-Type", "application/json")
-		_, _ = writer.Write([]byte(`{"contractors":[]}`))
-	})
-
 	acc := accounts.Register(mux, accounts.Deps{
 		Repository: deps.Accounts,
 		Hasher:     deps.Hasher,
@@ -125,19 +135,13 @@ func NewWith(deps Dependencies) (http.Handler, error) {
 		deps.Clock, acc.Guard,
 		bankWebhookUpdater(deps.Onboardings),
 	)
-	automation := groups.Register(mux, deps.Groups, groupsMembers{directory: directory}, groupsCharger{charges: charges}, deps.Clock, acc.Guard)
+	automation := groups.Register(mux, deps.Groups, groupsMembers{directory: directory}, groupsCharger{charges: charges}, deps.Clock, acc.Guard, paymentsdomain.LinksReady(deps.Links))
+	mux.HandleFunc("POST /internal/schedules/tick", scheduleTick(automation, deps.ScheduleTickSecret))
 	eraser.groups = automation.RemoveForVendor
 	eraser.payments = charges.RemoveForVendor
 	eraser.clients = directory
 	eraser.onboarding = onb.Remove
-	dashboard.Register(mux, dashboardSources(onb.Reader, onb.Plans, charges, directory, deps.Clock), acc.Guard)
-
-	if err := seedDemo(context.Background(), acc.Demo, onb.Seed); err != nil {
-		return nil, err
-	}
-	if err := seedDemoGroups(deps.Policy, deps.Accounts, directory, automation); err != nil {
-		return nil, err
-	}
+	dashboard.Register(mux, dashboardSources(onb.Reader, onb.Plans, charges, directory, deps.Clock, paymentsdomain.LinksReady(deps.Links)), acc.Guard)
 	return WrapSecurity(mux), nil
 }
 
@@ -159,6 +163,31 @@ type bankStatusLookup interface {
 // healthResponse es el cuerpo público de GET /api/health (HealthResponse en OpenAPI).
 type healthResponse struct {
 	Status string `json:"status"`
+}
+
+func scheduleTick(automation groups.Module, secret string) http.HandlerFunc {
+	expected := strings.TrimSpace(secret)
+	return func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		if expected == "" {
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(writer).Encode(map[string]string{"message": "Las ejecuciones programadas no están configuradas."})
+			return
+		}
+		token := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
+		if subtle.ConstantTimeCompare([]byte(token), []byte(expected)) != 1 {
+			writer.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(writer).Encode(map[string]string{"message": "No autorizado."})
+			return
+		}
+		ran, failed, err := automation.RunDue(request.Context())
+		if err != nil {
+			writer.WriteHeader(http.StatusInternalServerError)
+			_ = json.NewEncoder(writer).Encode(map[string]string{"message": "No fue posible generar los cobros."})
+			return
+		}
+		_ = json.NewEncoder(writer).Encode(map[string]int{"ran": ran, "failed": failed})
+	}
 }
 
 type paymentVendorGate struct{ repository onbdomain.Repository }

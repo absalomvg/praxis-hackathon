@@ -15,6 +15,7 @@ type MemoryRepository struct {
 	attempts map[string][]domain.Attempt
 	events   []domain.Event
 	webhooks map[string]struct{}
+	posters  map[string]domain.Poster
 }
 
 // NewMemoryRepository crea el almacén vacío.
@@ -23,6 +24,7 @@ func NewMemoryRepository() *MemoryRepository {
 		charges:  map[string]domain.Payment{},
 		attempts: map[string][]domain.Attempt{},
 		webhooks: map[string]struct{}{},
+		posters:  map[string]domain.Poster{},
 	}
 }
 
@@ -152,6 +154,59 @@ func (repository *MemoryRepository) rememberWebhook(webhookID string) {
 		return
 	}
 	repository.webhooks[webhookID] = struct{}{}
+}
+
+// SavePoster guarda el QR fijo. Repetir el mismo id de Pey no crea otra fila.
+func (repository *MemoryRepository) SavePoster(poster domain.Poster) error {
+	if poster.PeyID == "" || poster.VendorID == "" {
+		return errRejected
+	}
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	if _, exists := repository.posters[poster.PeyID]; exists {
+		return nil
+	}
+	repository.posters[poster.PeyID] = poster
+	return nil
+}
+
+// FindPoster busca el cartel por el id de Pey.
+func (repository *MemoryRepository) FindPoster(peyID string) (domain.Poster, bool, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	poster, found := repository.posters[peyID]
+	return poster, found, nil
+}
+
+// CreatePosterPayment registra el webhook y el cobro de mostrador bajo el mismo candado.
+func (repository *MemoryRepository) CreatePosterPayment(webhookID string, poster domain.Poster, amountCents int64, paidAt string) (domain.Payment, bool, error) {
+	payment, err := paidFromPoster(poster, amountCents, paidAt)
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	created, err := prepareEvent(domain.CreatedEvent(payment))
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	received, err := prepareEvent(domain.PaidEvent(payment, amountCents))
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	if webhookID != "" {
+		if _, exists := repository.webhooks[webhookID]; exists {
+			return domain.Payment{}, true, nil
+		}
+		repository.webhooks[webhookID] = struct{}{}
+	}
+	charge := payment
+	charge.Attempt = domain.Attempt{}
+	repository.charges[payment.ID] = charge
+	repository.order = append(repository.order, payment.ID)
+	repository.attempts[payment.ID] = append(repository.attempts[payment.ID], payment.Attempt)
+	repository.events = append(repository.events, created, received)
+	return payment, false, nil
 }
 
 // RecordWebhook registra el webhook-id de forma idempotente.

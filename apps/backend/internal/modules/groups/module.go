@@ -3,6 +3,7 @@
 package groups
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -38,9 +39,9 @@ type Module struct {
 	service *application.Service
 }
 
-// Register publica las rutas y devuelve borrado y la semilla demo.
-func Register(mux *http.ServeMux, repository Repository, members Members, charger Charger, now func() time.Time, guard access.Guard) Module {
-	service := application.NewService(repository, members, charger, now)
+// Register publica las rutas de grupos y cobros programados.
+func Register(mux *http.ServeMux, repository Repository, members Members, charger Charger, now func() time.Time, guard access.Guard, allowLinks bool) Module {
+	service := application.NewService(repository, members, charger, now, allowLinks)
 	handler := presentation.New(service)
 	const contractor = "contractorId"
 	mux.HandleFunc("GET /api/contractors/{contractorId}/groups", guard.Contractor(contractor, handler.ListGroups))
@@ -49,11 +50,20 @@ func Register(mux *http.ServeMux, repository Repository, members Members, charge
 	mux.HandleFunc("DELETE /api/contractors/{contractorId}/groups/{groupId}", guard.Contractor(contractor, handler.DeleteGroup))
 	mux.HandleFunc("GET /api/contractors/{contractorId}/schedules", guard.Contractor(contractor, handler.ListSchedules))
 	mux.HandleFunc("POST /api/contractors/{contractorId}/schedules", guard.Contractor(contractor, handler.CreateSchedule))
+	mux.HandleFunc("PATCH /api/contractors/{contractorId}/schedules/{scheduleId}", guard.Contractor(contractor, handler.UpdateSchedule))
 	mux.HandleFunc("POST /api/contractors/{contractorId}/schedules/{scheduleId}/pause", guard.Contractor(contractor, handler.Pause))
 	mux.HandleFunc("POST /api/contractors/{contractorId}/schedules/{scheduleId}/resume", guard.Contractor(contractor, handler.Resume))
 	mux.HandleFunc("POST /api/contractors/{contractorId}/schedules/{scheduleId}/run", guard.Contractor(contractor, handler.Run))
 	mux.HandleFunc("DELETE /api/contractors/{contractorId}/schedules/{scheduleId}", guard.Contractor(contractor, handler.DeleteSchedule))
 	return Module{service: service}
+}
+
+// RunDue ejecuta los cobros programados que ya llegaron a su hora.
+func (module Module) RunDue(ctx context.Context) (int, int, error) {
+	if module.service == nil {
+		return 0, 0, nil
+	}
+	return module.service.Tick(ctx)
 }
 
 // RemoveForVendor borra grupos y cobros programados del vendedor.
@@ -62,12 +72,4 @@ func (module Module) RemoveForVendor(vendorID string) error {
 		return nil
 	}
 	return module.service.RemoveForVendor(vendorID)
-}
-
-// SeedDemo crea los grupos de demostración si el vendedor todavía no tiene.
-func (module Module) SeedDemo(vendorID, clientID, clientName string) error {
-	if module.service == nil {
-		return nil
-	}
-	return module.service.SeedDemo(vendorID, clientID, clientName)
 }

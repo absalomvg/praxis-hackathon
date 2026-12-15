@@ -142,6 +142,7 @@ export function DashboardWorkspace({
   const [charges, setCharges] = useState<DashboardChargesDto | null>(null);
   const [activity, setActivity] = useState<DashboardActivityDto | null>(null);
   const [activityLoadingMore, setActivityLoadingMore] = useState(false);
+  const [chargesLoadingMore, setChargesLoadingMore] = useState(false);
   const [historyChargeId, setHistoryChargeId] = useState<string | null>(null);
   const [historyDetail, setHistoryDetail] = useState<DashboardChargeDetailDto | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -597,6 +598,26 @@ export function DashboardWorkspace({
     }
   }
 
+  async function handleLoadMoreCharges() {
+    if (!charges?.nextCursor || chargesLoadingMore) return;
+    setChargesLoadingMore(true);
+    try {
+      const page = await gateway.charges(contractorId, {
+        ...chargesQueryFor(filter, debouncedSearch),
+        cursor: charges.nextCursor,
+      });
+      setCharges((current) =>
+        current
+          ? { charges: [...current.charges, ...page.charges], totals: current.totals, nextCursor: page.nextCursor }
+          : page,
+      );
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'No fue posible cargar más cobros.');
+    } finally {
+      setChargesLoadingMore(false);
+    }
+  }
+
   async function handleLoadMoreActivity() {
     if (!activity?.nextCursor || activityLoadingMore) return;
     setActivityLoadingMore(true);
@@ -764,6 +785,12 @@ export function DashboardWorkspace({
     const created = await schedulesGateway.create(contractorId, input);
     setSchedules(await schedulesGateway.list(contractorId));
     notify(`Cobro programado: ${created.title}.`);
+  }
+
+  async function handleUpdateSchedule(scheduleId: string, input: ScheduledChargeInput) {
+    const updated = await schedulesGateway.update(contractorId, scheduleId, input);
+    setSchedules(await schedulesGateway.list(contractorId));
+    notify(`Programación actualizada: ${updated.title}.`);
   }
 
   async function handleToggleSchedule(scheduleId: string) {
@@ -1188,6 +1215,9 @@ export function DashboardWorkspace({
             onOpenCharge={(charge) => void handleReopenCharge(charge)}
             highlightedChargeId={highlightedChargeId}
             activityItems={activity?.items ?? []}
+            chargesNextCursor={charges.nextCursor ?? null}
+            chargesLoadingMore={chargesLoadingMore}
+            onLoadMoreCharges={() => void handleLoadMoreCharges()}
             activityNextCursor={activity?.nextCursor ?? null}
             activityLoadingMore={activityLoadingMore}
             onLoadMoreActivity={() => void handleLoadMoreActivity()}
@@ -1280,8 +1310,10 @@ export function DashboardWorkspace({
             customerDetails={customerDetails}
             groups={groups}
             prefill={schedulePrefill}
+            paymentLinks={profile.business.paymentLinks === true}
             onClearPrefill={() => setSchedulePrefill(null)}
             onCreateSchedule={handleCreateSchedule}
+            onUpdateSchedule={handleUpdateSchedule}
             onToggleSchedule={handleToggleSchedule}
             onRunNow={handleRunScheduleNow}
             onDeleteSchedule={handleDeleteSchedule}

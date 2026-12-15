@@ -1,14 +1,4 @@
 /** Transport DTOs only. No domain entities or business logic. */
-export interface ContractorDto {
-  id: string;
-  name: string;
-  specialty: string;
-}
-
-export interface ListContractorsResponse {
-  contractors: ContractorDto[];
-}
-
 export interface ClientDto {
   name: string;
   phone: string;
@@ -344,6 +334,8 @@ export interface DashboardProfileDto {
     codiStatus?: string;
     /** True when Pey has accepted the CLABE and charges can settle there. */
     bankReady: boolean;
+    /** True when a card link may be offered. That payment is collected by Pey and does not land in the vendor CLABE. */
+    paymentLinks: boolean;
   };
   /** Customer captured in onboarding (`client`): receives the first charge. */
   firstCustomer: { name: string; phone: string; email: string };

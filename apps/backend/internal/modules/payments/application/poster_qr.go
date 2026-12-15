@@ -6,6 +6,7 @@ import (
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"log"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -25,13 +26,14 @@ type PosterQRView struct {
 
 // CreatePosterQR genera un QR CoDi de monto abierto (amount=0, expiration=0) directo a la CLABE activa.
 type CreatePosterQR struct {
-	vendors   domain.VendorSource
-	collector domain.Collector
+	vendors    domain.VendorSource
+	collector  domain.Collector
+	repository domain.Repository
 }
 
 // NewCreatePosterQR prepara el acto de creación de QR fijo para cartel.
-func NewCreatePosterQR(vendors domain.VendorSource, collector domain.Collector) *CreatePosterQR {
-	return &CreatePosterQR{vendors: vendors, collector: collector}
+func NewCreatePosterQR(vendors domain.VendorSource, collector domain.Collector, repository domain.Repository) *CreatePosterQR {
+	return &CreatePosterQR{vendors: vendors, collector: collector, repository: repository}
 }
 
 // Create valida que la cuenta bancaria esté activa y solicita a Pey el QR fijo de monto abierto.
@@ -70,6 +72,13 @@ func (act *CreatePosterQR) Create(ctx context.Context, input PosterQRRequest) (P
 	if !ok {
 		log.Printf("payments: poster qr %s: respuesta sin QR usable", vendorID)
 		return PosterQRView{}, nil, domain.ErrCollector
+	}
+	if err := act.repository.SavePoster(domain.Poster{
+		VendorID: vendorID, PeyID: result.PeyID, Concept: concept, QRString: result.QR,
+		BankAccountID: account.BankAccountID, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}); err != nil {
+		log.Printf("payments: poster qr %s: no se guardó el id de Pey", vendorID)
+		return PosterQRView{}, nil, err
 	}
 	return PosterQRView{
 		ID:       result.PeyID,

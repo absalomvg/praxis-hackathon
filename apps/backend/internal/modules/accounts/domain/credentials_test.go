@@ -95,30 +95,38 @@ func TestPolicyFromEnv(t *testing.T) {
 		t.Fatalf("expected no warnings in strict mode, got %v", warnings)
 	}
 
-	demo, demoWarnings := PolicyFromEnv(func(k string) string {
-		if k == "AUTH_MODE" {
-			return "demo"
-		}
-		return ""
-	})
-	if demo.RequireEmailVerification || demo.Lockout || demo.PINResetRequiresCode || !demo.DemoAccount || !demo.ExposeCodes {
-		t.Fatalf("unexpected demo policy: %+v", demo)
-	}
-	if len(demoWarnings) != 5 {
-		t.Fatalf("expected 5 warnings in demo mode, got %d: %v", len(demoWarnings), demoWarnings)
-	}
-
-	override, _ := PolicyFromEnv(func(k string) string {
+	ignored, ignoredWarnings := PolicyFromEnv(func(k string) string {
 		switch k {
 		case "AUTH_MODE":
 			return "demo"
-		case "AUTH_LOCKOUT":
+		case "AUTH_DEMO_ACCOUNT":
 			return "true"
 		default:
 			return ""
 		}
 	})
-	if !override.Lockout || override.RequireEmailVerification {
+	if ignored != StrictPolicy() {
+		t.Fatalf("demo settings must not change policy: %+v", ignored)
+	}
+	if len(ignoredWarnings) != 2 {
+		t.Fatalf("expected 2 warnings when demo mode is requested, got %d: %v", len(ignoredWarnings), ignoredWarnings)
+	}
+
+	relaxed := DemoPolicy()
+	if relaxed.DemoAccount || relaxed.RequireEmailVerification || relaxed.Lockout || relaxed.PINResetRequiresCode || !relaxed.ExposeCodes {
+		t.Fatalf("unexpected test helper: %+v", relaxed)
+	}
+
+	override, overrideWarnings := PolicyFromEnv(func(k string) string {
+		if k == "AUTH_LOCKOUT" {
+			return "false"
+		}
+		return ""
+	})
+	if override.Lockout || !override.RequireEmailVerification || override.DemoAccount {
 		t.Fatalf("override failed: %+v", override)
+	}
+	if len(overrideWarnings) != 1 {
+		t.Fatalf("expected the lockout warning, got %v", overrideWarnings)
 	}
 }

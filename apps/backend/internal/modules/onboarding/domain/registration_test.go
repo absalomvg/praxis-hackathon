@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"contractors-platform/backend/internal/modules/onboarding/definitions"
 	"encoding/json"
 	"testing"
 )
@@ -62,6 +63,29 @@ func TestDecodeBankAccountAcceptsPeyStatus(t *testing.T) {
 	updated, ok := AttachBankAccount(user, account)
 	if !ok || updated.BankAccountID != "01BANK" || updated.CodiStatus != "PENDING" || updated.CLABE != user.CLABE {
 		t.Fatalf("attach: %+v", updated)
+	}
+}
+
+func TestApplyPeyPayloadKeepsWaitingStatusWithoutAKnownStatus(t *testing.T) {
+	user := registrationUser(t, "AAA010101AAA")
+	updated, ok := ApplyPeyPayload(user, []byte(`{"id":"01BANK"}`))
+	if !ok || updated.BankAccountID != "01BANK" || updated.CodiStatus != NotRegisteredStatus() {
+		t.Fatalf("missing status: %+v ok=%v", updated, ok)
+	}
+	updated, ok = ApplyPeyPayload(user, []byte(`{"id":"01BANK","codiStatus":"ERROR"}`))
+	if !ok || updated.BankAccountID != "01BANK" || updated.CodiStatus != definitions.CodiError {
+		t.Fatalf("known status: %+v ok=%v", updated, ok)
+	}
+	updated, ok = ApplyPeyPayload(user, []byte(`{"id":"01BANK","codiStatus":"MAYBE"}`))
+	if !ok || updated.BankAccountID != "01BANK" || updated.CodiStatus != NotRegisteredStatus() {
+		t.Fatalf("unknown status: %+v ok=%v", updated, ok)
+	}
+	updated, ok = ApplyPeyPayload(updated, []byte(`{"id":"01BANK","codiStatus":"PENDING"}`))
+	if !ok || updated.CodiStatus != definitions.CodiPending {
+		t.Fatalf("later known status: %+v ok=%v", updated, ok)
+	}
+	if _, ok = ApplyPeyPayload(user, []byte(`{"codiStatus":"PENDING"}`)); ok {
+		t.Fatal("accepted a body without an id")
 	}
 }
 

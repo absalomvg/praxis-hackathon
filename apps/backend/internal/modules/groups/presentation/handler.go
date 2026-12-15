@@ -79,6 +79,15 @@ func (handler *Handler) CreateSchedule(writer http.ResponseWriter, request *http
 	writeSchedule(writer, http.StatusCreated, view, fields, err)
 }
 
+func (handler *Handler) UpdateSchedule(writer http.ResponseWriter, request *http.Request) {
+	var input domain.ScheduleInput
+	if !readJSON(writer, request, &input) {
+		return
+	}
+	view, fields, err := handler.service.UpdateSchedule(request.PathValue("contractorId"), request.PathValue("scheduleId"), input)
+	writeSchedule(writer, http.StatusOK, view, fields, err)
+}
+
 func (handler *Handler) Pause(writer http.ResponseWriter, request *http.Request) {
 	view, err := handler.service.Pause(request.PathValue("contractorId"), request.PathValue("scheduleId"))
 	writeSchedule(writer, http.StatusOK, view, nil, err)
