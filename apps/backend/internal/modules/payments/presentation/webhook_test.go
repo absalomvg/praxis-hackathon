@@ -286,3 +286,61 @@ func TestPosterWebhookCreatesOnePaidChargeAndIgnoresAMissingAmount(t *testing.T)
 		t.Fatalf("replay created another charge: %+v", again)
 	}
 }
+
+func TestWebhookToleratesNonStringMetadataNumericIDsAndNestedData(t *testing.T) {
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("test-pey-secret-key"))
+
+	cases := []struct {
+		name    string
+		peyID   string
+		payID   string
+		payload string
+	}{
+		{
+			name:    "metadata as json string and numeric status",
+			peyID:   "01QR_META_STR",
+			payID:   "pay-meta-str",
+			payload: `{"type":"codi.qr.payment_received","codiQrId":"01QR_META_STR","status":1,"amount":10.5,"metadata":"{\"paymentId\":\"pay-meta-str\"}"}`,
+		},
+		{
+			name:    "metadata with mixed non-string values",
+			peyID:   "01QR_META_MIX",
+			payID:   "pay-meta-mix",
+			payload: `{"type":"codi.qr.payment_received","codiQrId":"01QR_META_MIX","amount":1,"metadata":{"paymentId":"pay-meta-mix","attempt":2,"verified":true,"nested":{"a":1}}}`,
+		},
+		{
+			name:    "nested data object",
+			peyID:   "01QR_NESTED",
+			payID:   "pay-nested",
+			payload: `{"type":"codi.qr.payment_received","data":{"codiQrId":"01QR_NESTED","amount":5,"metadata":{"paymentId":"pay-nested"}}}`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := infrastructure.NewMemoryRepository()
+			attempt := domain.NewAttempt(tc.payID, definitions.MethodCodiQR, "bank-1", webhookNow())
+			if _, err := repo.Create(domain.Payment{
+				ID: tc.payID, VendorID: "vendor-1", ClientName: "Luis López", Concept: "Prueba",
+				AmountCents: 100, Status: definitions.ChargePending, Version: definitions.FirstVersion,
+				Attempt: domain.AttachResult(attempt, domain.Result{PeyID: tc.peyID, QR: "QR"}),
+			}); err != nil {
+				t.Fatal(err)
+			}
+			handler := PeyWebhook(repo, domain.WebhookPolicy{Secret: secret, Required: true}, webhookNow)
+			body := []byte(tc.payload)
+			res := postWebhook(handler, body, map[string]string{
+				"webhook-id":        "wh_" + tc.payID,
+				"webhook-timestamp": "1790724818",
+				"webhook-signature": signWebhook(secret, "wh_"+tc.payID, "1790724818", body),
+			})
+			if res.Code != http.StatusOK || !bytes.Contains(res.Body.Bytes(), []byte(`"settled"`)) {
+				t.Fatalf("expected 200 settled, got %d %s", res.Code, res.Body.String())
+			}
+			items, err := repo.ListByVendor("vendor-1")
+			if err != nil || len(items) != 1 || items[0].Status != definitions.ChargePaid {
+				t.Fatalf("expected paid charge, got %+v err=%v", items, err)
+			}
+		})
+	}
+}

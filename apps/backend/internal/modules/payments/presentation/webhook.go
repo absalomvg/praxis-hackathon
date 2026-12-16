@@ -1,6 +1,7 @@
 package presentation
 
 import (
+	"bytes"
 	"context"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"crypto/hmac"
@@ -11,6 +12,7 @@ import (
 	"log"
 	"math"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -67,17 +69,20 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 
 		if policy.Signed() {
 			if !verifyStandardWebhook(policy.Secret, webhookID, timestamp, rawBody, signature) {
+				log.Printf("payments: webhook %s rejected: invalid signature", webhookID)
 				writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": domain.WebhookSignatureMessage()})
 				return
 			}
 			if !domain.WebhookFresh(timestamp, now()) {
+				log.Printf("payments: webhook %s rejected: stale timestamp", webhookID)
 				writeJSON(writer, http.StatusUnauthorized, map[string]string{"message": domain.WebhookStaleMessage()})
 				return
 			}
 		}
 
-		var event peyWebhookEnvelope
-		if err := json.Unmarshal(rawBody, &event); err != nil {
+		event, keys, err := parsePeyWebhook(rawBody)
+		if err != nil {
+			log.Printf("payments: webhook %s invalid json: %v", webhookID, err)
 			writeJSON(writer, http.StatusBadRequest, map[string]string{"message": domain.JSONMessage()})
 			return
 		}
@@ -165,10 +170,104 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 			return
 		}
 		if !matched {
+			log.Printf("payments: webhook %s type=%q unmatched keys=%v", webhookID, event.Type, keys)
 			writeJSON(writer, http.StatusOK, map[string]any{"status": "unmatched", "type": event.Type})
 			return
 		}
+		log.Printf("payments: webhook %s type=%q settled paymentId=%s", webhookID, event.Type, settled.ID)
 		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "paymentId": settled.ID})
+	}
+}
+
+// parsePeyWebhook decodifica el cuerpo de forma tolerante para que campos extra,
+// números en metadata o un objeto anidado `data` nunca provoquen un 400 tras validar firma.
+func parsePeyWebhook(rawBody []byte) (peyWebhookEnvelope, []string, error) {
+	decoder := json.NewDecoder(bytes.NewReader(rawBody))
+	decoder.UseNumber()
+	var top map[string]any
+	if err := decoder.Decode(&top); err != nil {
+		return peyWebhookEnvelope{}, nil, err
+	}
+	if top == nil {
+		return peyWebhookEnvelope{}, nil, io.ErrUnexpectedEOF
+	}
+	nested, _ := top["data"].(map[string]any)
+	pickString := func(names ...string) string {
+		for _, source := range []map[string]any{top, nested} {
+			if source == nil {
+				continue
+			}
+			for _, name := range names {
+				if value := coerceString(source[name]); value != "" {
+					return value
+				}
+			}
+		}
+		return ""
+	}
+	amount := top["amount"]
+	if amount == nil && nested != nil {
+		amount = nested["amount"]
+	}
+	meta := parseMetadata(top["metadata"])
+	if len(meta) == 0 && nested != nil {
+		meta = parseMetadata(nested["metadata"])
+	}
+	keys := make([]string, 0, len(top))
+	for k := range top {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return peyWebhookEnvelope{
+		Type:              pickString("type", "event"),
+		Status:            pickString("status"),
+		ID:                pickString("id"),
+		CodiQRID:          pickString("codiQrId", "codi_qr_id"),
+		TransactionID:     pickString("transactionId", "transaction_id"),
+		PaymentLinkID:     pickString("paymentLinkId", "payment_link_id"),
+		ClientReferenceID: pickString("clientReferenceId", "client_reference_id"),
+		BankAccountID:     pickString("bankAccountId", "bank_account_id"),
+		CodiStatus:        pickString("codiStatus", "codi_status"),
+		Metadata:          meta,
+		Amount:            amount,
+	}, keys, nil
+}
+
+func coerceString(value any) string {
+	switch typed := value.(type) {
+	case string:
+		return strings.TrimSpace(typed)
+	case json.Number:
+		return strings.TrimSpace(typed.String())
+	case float64:
+		return strconv.FormatFloat(typed, 'f', -1, 64)
+	default:
+		return ""
+	}
+}
+
+func parseMetadata(raw any) map[string]string {
+	switch typed := raw.(type) {
+	case map[string]any:
+		out := make(map[string]string, len(typed))
+		for k, v := range typed {
+			if s := coerceString(v); s != "" {
+				out[k] = s
+			}
+		}
+		return out
+	case string:
+		trimmed := strings.TrimSpace(typed)
+		if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+			return nil
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+			return nil
+		}
+		return parseMetadata(parsed)
+	default:
+		return nil
 	}
 }
 
@@ -192,6 +291,12 @@ func recordWebhook(writer http.ResponseWriter, ledger domain.Repository, webhook
 func pesosToCents(value any) (int64, bool) {
 	var pesos float64
 	switch typed := value.(type) {
+	case json.Number:
+		parsed, err := typed.Float64()
+		if err != nil {
+			return 0, false
+		}
+		pesos = parsed
 	case float64:
 		pesos = typed
 	case string:
@@ -224,6 +329,9 @@ func resolveSettlementTarget(event peyWebhookEnvelope) (peyRef string, internalR
 		return ref, firstNonEmpty(event.ClientReferenceID, metaID), true
 	case "codi.pn.payment_received":
 		ref := firstNonEmpty(event.TransactionID, event.ID)
+		return ref, firstNonEmpty(event.ClientReferenceID, metaID), true
+	case "payment_link.payment_received":
+		ref := firstNonEmpty(event.PaymentLinkID, event.TransactionID, event.ID)
 		return ref, firstNonEmpty(event.ClientReferenceID, metaID), true
 	case "payment_link.status_updated":
 		st := strings.ToLower(strings.TrimSpace(event.Status))
