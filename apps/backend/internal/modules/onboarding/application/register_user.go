@@ -75,7 +75,10 @@ func (act *RegisterUser) Create(ctx context.Context, input domain.Input) (domain
 	return registerCLABEInPey(ctx, act.repository, act.banks, saved), nil, nil
 }
 
-// registerCLABEInPey envía la CLABE y la identidad del vendedor ya guardado a Pey.
+// registerCLABEInPey envía la CLABE guardada a Pey.
+// Sin id en la respuesta, la cuenta sigue not_registered.
+// Con id, se guarda ese id. El estado solo cambia si el cuerpo trae uno conocido;
+// si no, se consulta GET y se aplica esa respuesta del mismo modo.
 func registerCLABEInPey(
 	ctx context.Context,
 	repository domain.Repository,
@@ -88,23 +91,51 @@ func registerCLABEInPey(
 	}
 	response, err := banks.Register(ctx, payload)
 	if err != nil {
+		var rejected *domain.PeyRejection
+		if !errors.As(err, &rejected) {
+			log.Printf("onboarding: pey register %s: %v", saved.ID, err)
+			return domain.View(saved)
+		}
 		log.Printf("onboarding: pey register %s: %v", saved.ID, err)
-		return domain.View(saved)
+		response = rejected.Body
 	}
-	account, ok := domain.DecodeBankAccount(response)
+	updated, ok := domain.ApplyPeyPayload(saved, response)
 	if !ok {
-		log.Printf("onboarding: pey register %s: respuesta sin id o estado válido", saved.ID)
+		log.Printf("onboarding: pey register %s: respuesta sin id", saved.ID)
 		return domain.View(saved)
 	}
-	updated, ok := domain.AttachBankAccount(saved, account)
-	if !ok {
-		return domain.View(saved)
+	if !domain.KnownCodiStatus(updated.CodiStatus) {
+		if lookedUp, applied := lookupPeyAccount(ctx, banks, updated); applied {
+			updated = lookedUp
+		}
 	}
-	recorded, err := repository.RecordBankAccount(updated)
+	updated.Customer = saved.Customer
+	recorded, err := persistBankAccount(repository, updated)
 	if err != nil {
-		log.Printf("onboarding: record bank account %s %s: %v", saved.ID, account.ID, err)
-		return domain.View(saved)
+		log.Printf("onboarding: record bank account %s: %v", saved.ID, err)
+		return domain.View(updated)
 	}
 	recorded.Customer = saved.Customer
 	return domain.View(recorded)
+}
+
+func lookupPeyAccount(ctx context.Context, banks domain.BankRegistrar, user domain.User) (domain.User, bool) {
+	lookup, ok := banks.(bankStatusLookup)
+	if !ok || user.BankAccountID == "" {
+		return user, false
+	}
+	payload, err := lookup.Lookup(ctx, user.BankAccountID)
+	if err != nil {
+		log.Printf("onboarding: pey lookup %s: %v", user.ID, err)
+		return user, false
+	}
+	return domain.ApplyPeyPayload(user, payload)
+}
+
+func persistBankAccount(repository domain.Repository, user domain.User) (domain.User, error) {
+	recorded, err := repository.RecordBankAccount(user)
+	if err == nil {
+		return recorded, nil
+	}
+	return repository.RecordBankAccount(user)
 }

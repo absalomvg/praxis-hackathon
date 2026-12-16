@@ -11,7 +11,7 @@ import (
 // Record es el alta que otros módulos pueden leer.
 type Record = domain.Onboarding
 
-// Input es la entrada pública del alta para siembra controlada por la app.
+// Input es la entrada pública del alta.
 type Input = domain.Input
 
 // Client es la entrada pública del primer cliente.
@@ -34,7 +34,6 @@ type Plans interface {
 type Module struct {
 	Reader Reader
 	Plans  Plans
-	Seed   func(Input) (string, error)
 	// Remove borra el negocio, su perfil y su cuenta bancaria local.
 	Remove func(id string) error
 }
@@ -50,7 +49,6 @@ func Register(
 	guard access.Guard,
 ) Module {
 	read := application.NewReadUser(repository, clients)
-	seed := application.NewSeedUser(repository, banks, clients)
 	remove := application.NewRemoveUser(repository)
 	handler := presentation.New(
 		application.NewRegisterUser(repository, banks, owners, clients),
@@ -65,7 +63,6 @@ func Register(
 	return Module{
 		Reader: read,
 		Plans:  application.NewPlans(repository, proContractorIDs),
-		Seed:   seed.Ensure,
 		Remove: remove.Remove,
 	}
 }

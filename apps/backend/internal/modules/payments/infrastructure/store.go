@@ -1,6 +1,7 @@
 package infrastructure
 
 import (
+	"contractors-platform/backend/internal/modules/payments/definitions"
 	"contractors-platform/backend/internal/modules/payments/domain"
 	"crypto/rand"
 	"encoding/hex"
@@ -78,6 +79,28 @@ func afterCursor(event domain.Event, cursor domain.EventCursor) bool {
 		return true
 	}
 	return event.At < cursor.At || (event.At == cursor.At && event.ID < cursor.ID)
+}
+
+// paidFromPoster arma un cobro de mostrador ya pagado. El QR del cartel cumple el intento CoDi.
+func paidFromPoster(poster domain.Poster, amountCents int64, paidAt string) (domain.Payment, error) {
+	if paidAt == "" {
+		paidAt = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	id, err := newID()
+	if err != nil {
+		return domain.Payment{}, err
+	}
+	payment := domain.Payment{
+		ID: id, VendorID: poster.VendorID, ClientName: "Cliente general",
+		Concept: poster.Concept, AmountCents: amountCents, PaidCents: amountCents,
+		Status: definitions.ChargePaid, Version: definitions.FirstVersion,
+		PaidMethod: definitions.PaidCodi, PaidAt: paidAt, CreatedAt: paidAt, UpdatedAt: paidAt,
+		Attempt: domain.Attempt{
+			Method: definitions.MethodCodiQR, BankAccountID: poster.BankAccountID,
+			PeyID: poster.PeyID, QRString: poster.QRString, Status: definitions.AttemptPaid, CreatedAt: paidAt,
+		},
+	}
+	return prepareCreate(payment)
 }
 
 func joinFields(fields []string) string { return strings.Join(fields, ",") }

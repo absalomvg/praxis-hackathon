@@ -8,7 +8,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log"
+	"math"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,6 +31,8 @@ type peyWebhookEnvelope struct {
 	BankAccountID     string            `json:"bankAccountId"`
 	CodiStatus        string            `json:"codiStatus"`
 	Metadata          map[string]string `json:"metadata"`
+	// Amount es el importe en pesos que Pey reporta. Ausente o cero no alcanza para un cartel.
+	Amount any `json:"amount"`
 }
 
 // PeyWebhook recibe notificaciones firmadas (Standard Webhooks) de api.pey.mx
@@ -108,6 +113,32 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 		}
 
 		peyRef, internalRef, shouldSettle := resolveSettlementTarget(event)
+		if shouldSettle && event.Type == "codi.qr.payment_received" {
+			poster, found, err := ledger.FindPoster(peyRef)
+			if err != nil {
+				writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+				return
+			}
+			if found {
+				cents, ok := pesosToCents(event.Amount)
+				if !ok {
+					log.Printf("payments: poster webhook %s has no usable amount", webhookID)
+					recordWebhook(writer, ledger, webhookID, event.Type)
+					return
+				}
+				settled, duplicate, err := ledger.CreatePosterPayment(webhookID, poster, cents, now().UTC().Format(time.RFC3339Nano))
+				if err != nil {
+					writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+					return
+				}
+				if duplicate {
+					writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
+					return
+				}
+				writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "paymentId": settled.ID})
+				return
+			}
+		}
 		if !shouldSettle {
 			if webhookID != "" {
 				duplicate, err := ledger.RecordWebhook(webhookID)
@@ -139,6 +170,47 @@ func PeyWebhook(ledger domain.Repository, policy domain.WebhookPolicy, now func(
 		}
 		writeJSON(writer, http.StatusOK, map[string]any{"status": "settled", "paymentId": settled.ID})
 	}
+}
+
+func recordWebhook(writer http.ResponseWriter, ledger domain.Repository, webhookID, eventType string) {
+	if webhookID != "" {
+		duplicate, err := ledger.RecordWebhook(webhookID)
+		if err != nil {
+			writeJSON(writer, http.StatusInternalServerError, map[string]string{"message": domain.SaveMessage()})
+			return
+		}
+		if duplicate {
+			writeJSON(writer, http.StatusOK, map[string]any{"status": "duplicate"})
+			return
+		}
+	}
+	writeJSON(writer, http.StatusOK, map[string]any{"status": "unmatched", "type": eventType})
+}
+
+// pesosToCents convierte el importe en pesos del webhook de Pey a centavos.
+// Pey documenta `amount` en pesos. Sin un número mayor a cero el cartel queda sin cobro.
+func pesosToCents(value any) (int64, bool) {
+	var pesos float64
+	switch typed := value.(type) {
+	case float64:
+		pesos = typed
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		if err != nil {
+			return 0, false
+		}
+		pesos = parsed
+	default:
+		return 0, false
+	}
+	if pesos <= 0 || math.IsNaN(pesos) || math.IsInf(pesos, 0) {
+		return 0, false
+	}
+	cents := int64(math.Round(pesos * 100))
+	if cents < 1 {
+		return 0, false
+	}
+	return cents, true
 }
 
 func resolveSettlementTarget(event peyWebhookEnvelope) (peyRef string, internalRef string, shouldSettle bool) {

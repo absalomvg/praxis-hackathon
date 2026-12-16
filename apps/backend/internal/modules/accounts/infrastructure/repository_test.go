@@ -154,6 +154,28 @@ func TestMemoryRepositoryContract(t *testing.T) {
 	})
 }
 
+func TestAccountMigrationIsIdempotent(t *testing.T) {
+	db, err := database.OpenSQLite(filepath.Join(t.TempDir(), "accounts.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := NewSQLiteRepository(db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewSQLiteRepository(db); err != nil {
+		t.Fatal(err)
+	}
+	var version int
+	var rows int
+	if err := db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(version), 0) FROM schema_migrations WHERE module = ?`, migrationModule).Scan(&rows, &version); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 || version != 1 {
+		t.Fatalf("schema_migrations rows=%d version=%d", rows, version)
+	}
+}
+
 func TestSQLiteRepositoryContract(t *testing.T) {
 	runRepositoryContractTests(t, func(t *testing.T) domain.Repository {
 		db, err := database.OpenSQLite(filepath.Join(t.TempDir(), "accounts.db"))

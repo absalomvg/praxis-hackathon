@@ -6,6 +6,7 @@ import (
 	"contractors-platform/backend/internal/modules/payments/application"
 	"contractors-platform/backend/internal/modules/payments/definitions"
 	"contractors-platform/backend/internal/modules/payments/domain"
+	"contractors-platform/backend/internal/modules/payments/infrastructure"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,9 +38,11 @@ func TestPosterQRCreatesOpenAmountNonExpiringCodiQR(t *testing.T) {
 	collector := &stubPosterCollector{
 		resp: []byte(`{"id":"01POSTERQR","qrString":"{\"TYP\":19}","qrImage":"data:image/png;base64,AAA"}`),
 	}
+	repository := infrastructure.NewMemoryRepository()
 	handler := PosterQR(application.NewCreatePosterQR(
 		stubPosterVendors{account: domain.Account{BankAccountID: "01BANK", CodiStatus: definitions.CodiActive}, found: true},
 		collector,
+		repository,
 	))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/payments/poster-qr", bytes.NewBufferString(`{"vendorId":"v1","concept":"Servicios García"}`))
@@ -60,6 +63,10 @@ func TestPosterQRCreatesOpenAmountNonExpiringCodiQR(t *testing.T) {
 	if sent["amount"] != float64(0) || sent["expiration"] != float64(0) || sent["bankAccountId"] != "01BANK" {
 		t.Fatalf("unexpected Pey payload: %s", collector.body)
 	}
+	poster, found, err := repository.FindPoster("01POSTERQR")
+	if err != nil || !found || poster.VendorID != "v1" || poster.QRString == "" || poster.BankAccountID != "01BANK" {
+		t.Fatalf("poster stored: found=%v err=%v %+v", found, err, poster)
+	}
 }
 
 func TestPosterQRRejectsInactiveBankAccount(t *testing.T) {
@@ -67,6 +74,7 @@ func TestPosterQRRejectsInactiveBankAccount(t *testing.T) {
 	handler := PosterQR(application.NewCreatePosterQR(
 		stubPosterVendors{account: domain.Account{BankAccountID: "01BANK", CodiStatus: "PENDING"}, found: true},
 		collector,
+		infrastructure.NewMemoryRepository(),
 	))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/payments/poster-qr", bytes.NewBufferString(`{"vendorId":"v1"}`))

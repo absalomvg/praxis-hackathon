@@ -158,7 +158,7 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	}
 }
 
-func TestDeleteAccountWithoutContractorAndRejectsDemo(t *testing.T) {
+func TestDeleteAccountWithoutContractor(t *testing.T) {
 	h := newHarness(accdomain.StrictPolicy(), nil)
 	signup := doJSON(h.handler, http.MethodPost, "/api/auth/signup", map[string]string{
 		"email": "nuevo@praxis.mx", "phone": "5512000000", "pin": "123456",
@@ -174,28 +174,6 @@ func TestDeleteAccountWithoutContractorAndRejectsDemo(t *testing.T) {
 	if _, found, err := h.accRepo.FindByEmail("nuevo@praxis.mx"); err != nil || found {
 		t.Fatalf("unverified account survived: found=%v err=%v", found, err)
 	}
-
-	demo := newHarness(accdomain.DemoPolicy(), nil)
-	demoLogin := doJSON(demo.handler, http.MethodPost, "/api/auth/demo", nil, nil)
-	if demoLogin.Code != http.StatusOK {
-		t.Fatalf("demo login: %d %s", demoLogin.Code, demoLogin.Body)
-	}
-	demoCookie := sessionCookieFrom(demoLogin)
-	refused := doJSON(demo.handler, http.MethodDelete, "/api/auth/account", nil, demoCookie)
-	if refused.Code != http.StatusForbidden || !containsCode(refused.Body.String(), definitions.ErrorCodeDemoProtected) {
-		t.Fatalf("demo delete: %d %s", refused.Code, refused.Body)
-	}
-	if session := doJSON(demo.handler, http.MethodGet, "/api/auth/session", nil, demoCookie); session.Code != http.StatusOK {
-		t.Fatalf("demo session after refused delete: %d %s", session.Code, session.Body)
-	}
-}
-
-func containsCode(body, code string) bool {
-	var payload struct {
-		Code string `json:"code"`
-	}
-	_ = json.Unmarshal([]byte(body), &payload)
-	return payload.Code == code
 }
 
 func storeCharge(t *testing.T, repo *paymentsinfra.MemoryRepository, id, vendorID string) {

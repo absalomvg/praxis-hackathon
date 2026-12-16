@@ -143,6 +143,11 @@ export const httpSchedulesGateway: SchedulesGateway = {
   async create(contractorId, input) {
     return readSchedule(await sendJSON(collection(contractorId, 'schedules'), 'POST', scheduleBody(input)));
   },
+  async update(contractorId, scheduleId, input) {
+    return readSchedule(
+      await sendJSON(`${collection(contractorId, 'schedules')}/${encodeURIComponent(scheduleId)}`, 'PATCH', scheduleBody(input)),
+    );
+  },
   async pause(contractorId, scheduleId) {
     return postSchedule(contractorId, scheduleId, 'pause');
   },

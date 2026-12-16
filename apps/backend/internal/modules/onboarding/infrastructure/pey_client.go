@@ -3,8 +3,8 @@ package infrastructure
 import (
 	"bytes"
 	"context"
+	"contractors-platform/backend/internal/modules/onboarding/domain"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -71,7 +71,7 @@ func (client *PeyClient) do(ctx context.Context, method, path string, body []byt
 		return nil, err
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("pey respondió %d", response.StatusCode)
+		return nil, &domain.PeyRejection{Status: response.StatusCode, Body: payload}
 	}
 	return payload, nil
 }

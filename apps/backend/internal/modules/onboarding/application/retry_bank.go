@@ -28,8 +28,8 @@ type bankStatusLookup interface {
 	Lookup(ctx context.Context, bankAccountID string) ([]byte, error)
 }
 
-// Retry registra la CLABE en Pey si no tiene cuenta o quedó en ERROR, y si ya está
-// registrada pero pendiente consulta su estatus actual en Pey.
+// Retry registra la CLABE en Pey solo cuando todavía no hay bank id. Un id ya
+// guardado, incluido ERROR, se refresca con GET y no abre otra cuenta.
 func (act *RetryBankRegistration) Retry(ctx context.Context, id string) (domain.Onboarding, map[string]string, error) {
 	user, found := act.repository.Find(id)
 	if !found {
@@ -46,8 +46,7 @@ func (act *RetryBankRegistration) Retry(ctx context.Context, id string) (domain.
 	if user.CLABE == "" {
 		return domain.Onboarding{}, map[string]string{definitions.FieldCLABE: definitions.MessageRequired}, nil
 	}
-	if domain.NeedsBankRegistration(user) || user.CodiStatus == definitions.CodiError {
-		user.BankAccountID = ""
+	if domain.NeedsBankRegistration(user) {
 		return registerCLABEInPey(ctx, act.repository, act.banks, user), nil, nil
 	}
 	if user.CodiStatus != definitions.CodiActive {

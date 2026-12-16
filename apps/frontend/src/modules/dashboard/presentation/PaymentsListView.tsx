@@ -34,6 +34,9 @@ interface PaymentsListViewProps {
   readonly onOpenCharge?: (charge: DashboardChargeDto) => void;
   /** Row to highlight, e.g. the charge just created. */
   readonly highlightedChargeId?: string | null;
+  readonly chargesNextCursor: string | null;
+  readonly chargesLoadingMore: boolean;
+  readonly onLoadMoreCharges: () => void;
   readonly activityItems: readonly ActivityItemDto[];
   readonly activityNextCursor: string | null;
   readonly activityLoadingMore: boolean;
@@ -92,6 +95,9 @@ export function PaymentsListView({
   onOpenAction,
   onOpenCharge,
   highlightedChargeId,
+  chargesNextCursor,
+  chargesLoadingMore,
+  onLoadMoreCharges,
   activityItems,
   activityNextCursor,
   activityLoadingMore,
@@ -346,6 +352,11 @@ export function PaymentsListView({
                 </tbody>
               </table>
             </div>
+            {chargesNextCursor && (
+              <button type="button" className="db-btn-secondary" disabled={chargesLoadingMore} onClick={onLoadMoreCharges}>
+                {chargesLoadingMore ? 'Cargando…' : 'Cargar más cobros'}
+              </button>
+            )}
           </>
         )}
 

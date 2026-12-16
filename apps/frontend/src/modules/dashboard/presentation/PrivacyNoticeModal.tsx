@@ -49,7 +49,7 @@ export function PrivacyNoticeModal({ open, onClose }: PrivacyNoticeModalProps) {
           <h4>1. Datos personales que recabamos</h4>
           <ul>
             <li>
-              <strong>De contratistas y negocios:</strong> nombre, profesión u oficio, correo electrónico, teléfono,
+              <strong>De vendedores y negocios:</strong> nombre, profesión u oficio, correo electrónico, teléfono,
               datos comerciales/fiscales opcionales (razón social, giro, RFC, régimen fiscal) y CLABE interbancaria de
               18 dígitos (remitida al procesador tecnológico para registrar tu cuenta destino CoDi®; la interfaz solo
               muestra los últimos 4 dígitos).

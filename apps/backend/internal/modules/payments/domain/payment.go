@@ -112,6 +112,23 @@ type Repository interface {
 	// DeleteByVendor borra los cobros, sus intentos y su bitácora. No toca pey_webhooks:
 	// son la idempotencia global de Pey, no un dato del contratista. Un id vacío no borra nada.
 	DeleteByVendor(vendorID string) error
+	// SavePoster guarda el QR fijo del cartel. Un mismo id de Pey se guarda una sola vez.
+	SavePoster(Poster) error
+	// FindPoster busca el cartel por el id que Pey devolvió al crearlo.
+	FindPoster(peyID string) (Poster, bool, error)
+	// CreatePosterPayment registra webhookID y crea un cobro ya pagado por ese cartel.
+	// duplicate es true si ese webhook ya estaba guardado; entonces no crea otro cobro.
+	CreatePosterPayment(webhookID string, poster Poster, amountCents int64, paidAt string) (Payment, bool, error)
+}
+
+// Poster es el QR CoDi fijo de un negocio. El monto llega después, en el webhook de Pey.
+type Poster struct {
+	VendorID      string
+	PeyID         string
+	Concept       string
+	QRString      string
+	BankAccountID string
+	CreatedAt     string
 }
 
 // Result es el cobro que Pey aceptó.

@@ -78,7 +78,7 @@ func TestMigrationsUpgradeLegacyPaymentsToChargesAndAttempts(t *testing.T) {
 	if qr.PaidCents != 0 || qr.Note != "" || len(qr.Tags) != 0 {
 		t.Fatalf("old-qr note and balance: %+v", qr)
 	}
-	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations WHERE module = 'payments'`).Scan(&version); err != nil || version != 4 {
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_migrations WHERE module = 'payments'`).Scan(&version); err != nil || version != 5 {
 		t.Fatalf("version=%d err=%v", version, err)
 	}
 	if _, err := NewSQLiteRepository(db); err != nil {

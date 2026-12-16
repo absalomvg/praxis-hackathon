@@ -2,6 +2,8 @@ package infrastructure
 
 import (
 	"context"
+	"contractors-platform/backend/internal/modules/onboarding/domain"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -31,11 +33,14 @@ func TestPeyClientPostsBankAccount(t *testing.T) {
 
 func TestPeyClientRejectsNonSuccess(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		writer.WriteHeader(http.StatusBadRequest)
+		writer.WriteHeader(http.StatusConflict)
+		_, _ = writer.Write([]byte(`{"id":"01BANK","codiStatus":"PENDING"}`))
 	}))
 	defer server.Close()
-	if _, err := NewPeyClient(server.URL, "secret").Register(context.Background(), []byte(`{}`)); err == nil {
-		t.Fatal("expected pey error")
+	_, err := NewPeyClient(server.URL, "secret").Register(context.Background(), []byte(`{}`))
+	var rejected *domain.PeyRejection
+	if !errors.As(err, &rejected) || rejected.Status != http.StatusConflict || !strings.Contains(string(rejected.Body), "01BANK") {
+		t.Fatalf("err=%v", err)
 	}
 }
 

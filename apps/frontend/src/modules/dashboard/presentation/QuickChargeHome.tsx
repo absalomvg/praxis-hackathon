@@ -14,6 +14,7 @@ import {
   type CustomerProfileRecord,
   type NewCustomerInput,
 } from '../domain/dashboard';
+import { codiStatusCopy } from '../../../shared/codi-status';
 import { formatMxPhone, mxPhoneDigits } from '../../../shared/phone';
 import {
   ArrowLeftIcon,
@@ -44,7 +45,7 @@ interface QuickChargeHomeProps {
   readonly onOpenProfile: () => void;
 }
 
-type CoDiMethod = 'CODI_QR' | 'CODI_PUSH';
+type ChargeMethod = 'CODI_QR' | 'CODI_PUSH' | 'PAYMENT_LINK';
 type FlowStep = 'amount' | 'concept' | 'client' | 'summary';
 
 interface ChargeFlowState {
@@ -99,7 +100,8 @@ export function QuickChargeHome({
   const phoneInputRef = useRef<HTMLInputElement>(null);
 
   const [inFlow, setInFlow] = useState<boolean>(initialStep === 'amount');
-  const [method, setMethod] = useState<CoDiMethod>(initialMethod);
+  const [method, setMethod] = useState<ChargeMethod>(initialMethod);
+  const paymentLinks = profile.business.paymentLinks === true;
   const [flow, setFlow] = useState<ChargeFlowState>(() =>
     emptyFlow(initialStep === 'amount' ? selectedCustomerId : ''),
   );
@@ -139,9 +141,9 @@ export function QuickChargeHome({
       : mxPhoneDigits(walkInPhone);
 
   const trimmedConcept = concept.trim();
-  const canContinueClient = method === 'CODI_QR' || effectivePhone.length === MX_PHONE_DIGITS;
-  const canSubmitSummary =
-    hasValidAmount && (method === 'CODI_QR' || effectivePhone.length === MX_PHONE_DIGITS);
+  const phoneOptional = method === 'CODI_QR' || method === 'PAYMENT_LINK';
+  const canContinueClient = phoneOptional || effectivePhone.length === MX_PHONE_DIGITS;
+  const canSubmitSummary = hasValidAmount && (phoneOptional || effectivePhone.length === MX_PHONE_DIGITS);
   const showInlinePhoneError =
     needsInlinePhone && phoneErrorVisible && effectivePhone.length < MX_PHONE_DIGITS;
 
@@ -174,16 +176,13 @@ export function QuickChargeHome({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [sheet]);
 
-  const bankStatus = profile.business.codiStatus;
-  const bankNotice = !profile.business.bankReady
-    ? bankStatus === 'ERROR'
-      ? 'Banxico rechazó la validación de tu CLABE. Entra a tu Perfil para revisarla.'
-      : bankStatus === 'not_registered'
-        ? 'Falta activar tu CLABE para recibir cobros CoDi®. Toca aquí para activarla.'
-        : 'Tu CLABE está en validación ante Banxico (hasta 5 días hábiles). Revisa el estado aquí.'
-    : null;
+  const bankNotice = !profile.business.bankReady ? codiStatusCopy(profile.business.codiStatus).detail : null;
 
-  function openFlow(nextMethod: CoDiMethod, customerId?: string) {
+  useEffect(() => {
+    if (!paymentLinks && method === 'PAYMENT_LINK') setMethod('CODI_QR');
+  }, [paymentLinks, method]);
+
+  function openFlow(nextMethod: ChargeMethod, customerId?: string) {
     setMethod(nextMethod);
     if (customerId !== undefined) {
       patchFlow({ payerId: customerId, step: 'amount' });
@@ -194,7 +193,7 @@ export function QuickChargeHome({
     setInFlow(true);
   }
 
-  function handleSwitchMethod(nextMethod: CoDiMethod) {
+  function handleSwitchMethod(nextMethod: ChargeMethod) {
     if (busy || nextMethod === method) return;
     setMethod(nextMethod);
     setError(null);
@@ -327,7 +326,7 @@ export function QuickChargeHome({
     try {
       const resolvedConcept =
         trimmedConcept.slice(0, CONCEPT_MAX_LENGTH) ||
-        (method === 'CODI_QR' ? 'Cobro QR CoDi' : 'Cobro CoDi');
+        (method === 'PAYMENT_LINK' ? 'Cobro con enlace' : method === 'CODI_QR' ? 'Cobro QR CoDi' : 'Cobro CoDi');
       const result = await onCreateCharge({
         customerId: selectedCustomer?.customerId ?? '',
         clientName: selectedDetail?.name ?? selectedCustomer?.name ?? 'Cliente general',
@@ -421,6 +420,18 @@ export function QuickChargeHome({
                   <span>Presencial o A Distancia</span>
                 </div>
               </button>
+
+              {paymentLinks && (
+                <button type="button" className="v3-method-card" onClick={() => openFlow('PAYMENT_LINK')}>
+                  <span className="v3-method-ico" aria-hidden="true">
+                    <QrCodeIcon />
+                  </span>
+                  <div>
+                    <strong>Enlace de tarjeta</strong>
+                    <span>Pey cobra este pago. No llega a tu CLABE.</span>
+                  </div>
+                </button>
+              )}
             </div>
           </section>
 
@@ -506,7 +517,7 @@ export function QuickChargeHome({
                 <ArrowLeftIcon />
               </button>
 
-              <div className="v3-method-switch" role="group" aria-label="Método CoDi">
+              <div className="v3-method-switch" role="group" aria-label="Método de cobro">
                 <button
                   type="button"
                   className={method === 'CODI_QR' ? 'is-active' : ''}
@@ -523,6 +534,16 @@ export function QuickChargeHome({
                 >
                   Push celular
                 </button>
+                {paymentLinks && (
+                  <button
+                    type="button"
+                    className={method === 'PAYMENT_LINK' ? 'is-active' : ''}
+                    disabled={busy}
+                    onClick={() => handleSwitchMethod('PAYMENT_LINK')}
+                  >
+                    Enlace
+                  </button>
+                )}
               </div>
 
               <button
@@ -767,13 +788,23 @@ export function QuickChargeHome({
                     <strong className="v3-summary-amount">
                       {amountCents !== null ? formatMxnCents(amountCents) : '$0.00'} <span>MXN</span>
                     </strong>
-                    <small>0% comisión con CoDi® · directo a tu {clabeLabel}</small>
+                    <small>
+                      {method === 'PAYMENT_LINK'
+                        ? 'Enlace de tarjeta. Pey cobra este pago; no llega a tu CLABE.'
+                        : `0% comisión con CoDi® · directo a tu ${clabeLabel}`}
+                    </small>
                   </div>
 
                   <dl className="v3-summary-list">
                     <div className="v3-summary-row">
                       <dt>Método</dt>
-                      <dd>{method === 'CODI_QR' ? 'QR CoDi® presencial' : 'Push CoDi® al celular'}</dd>
+                      <dd>
+                        {method === 'PAYMENT_LINK'
+                          ? 'Enlace de tarjeta'
+                          : method === 'CODI_QR'
+                            ? 'QR CoDi® presencial'
+                            : 'Push CoDi® al celular'}
+                      </dd>
                     </div>
 
                     {trimmedConcept && (
@@ -908,9 +939,11 @@ export function QuickChargeHome({
               >
                 {busy
                   ? 'Generando cobro…'
-                  : method === 'CODI_QR'
-                    ? 'Generar QR'
-                    : 'Enviar Push CoDi®'}
+                  : method === 'PAYMENT_LINK'
+                    ? 'Crear enlace de pago'
+                    : method === 'CODI_QR'
+                      ? 'Generar QR'
+                      : 'Enviar Push CoDi®'}
               </button>
             )}
           </div>

@@ -317,6 +317,75 @@ func insertWebhook(executor database.Executor, webhookID string) (bool, error) {
 	return affected == 0, nil
 }
 
+// SavePoster guarda el QR fijo. Repetir el mismo id de Pey no crea otra fila.
+func (repository *SQLiteRepository) SavePoster(poster domain.Poster) error {
+	if poster.PeyID == "" || poster.VendorID == "" {
+		return errRejected
+	}
+	_, err := repository.db.Exec(`INSERT OR IGNORE INTO poster_qrs (pey_id, vendor_id, concept, qr_string, bank_account_id, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		poster.PeyID, poster.VendorID, poster.Concept, poster.QRString, poster.BankAccountID, poster.CreatedAt)
+	return err
+}
+
+// FindPoster busca el cartel por el id de Pey.
+func (repository *SQLiteRepository) FindPoster(peyID string) (domain.Poster, bool, error) {
+	var poster domain.Poster
+	err := repository.db.QueryRow(`SELECT vendor_id, pey_id, concept, qr_string, bank_account_id, created_at FROM poster_qrs WHERE pey_id = ?`, peyID).
+		Scan(&poster.VendorID, &poster.PeyID, &poster.Concept, &poster.QRString, &poster.BankAccountID, &poster.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Poster{}, false, nil
+	}
+	if err != nil {
+		return domain.Poster{}, false, err
+	}
+	return poster, true, nil
+}
+
+// CreatePosterPayment registra el webhook y un cobro de mostrador ya pagado en la misma transacción.
+func (repository *SQLiteRepository) CreatePosterPayment(webhookID string, poster domain.Poster, amountCents int64, paidAt string) (domain.Payment, bool, error) {
+	payment, err := paidFromPoster(poster, amountCents, paidAt)
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	transaction, err := repository.db.Begin()
+	if err != nil {
+		return domain.Payment{}, false, err
+	}
+	defer func() { _ = transaction.Rollback() }()
+	if webhookID != "" {
+		duplicate, err := insertWebhook(transaction, webhookID)
+		if err != nil {
+			return domain.Payment{}, false, err
+		}
+		if duplicate {
+			return domain.Payment{}, true, nil
+		}
+	}
+	if _, err := transaction.Exec(`INSERT INTO payments (
+		id, vendor_id, client_id, client_name, client_phone, client_email, concept, amount_cents, paid_cents, due_date,
+		status, version, paid_method, paid_at, cancelled_at, reminder_count, last_reminder_at, created_at, updated_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, '', 0, '', ?, ?)`,
+		payment.ID, payment.VendorID, payment.ClientID, payment.ClientName, payment.ClientPhone, payment.ClientEmail,
+		payment.Concept, payment.AmountCents, payment.PaidCents, payment.Status, payment.Version, payment.PaidMethod,
+		payment.PaidAt, payment.CreatedAt, payment.UpdatedAt); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if err := insertAttempt(transaction, payment.Attempt); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if err := insertEvent(transaction, domain.CreatedEvent(payment)); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if err := insertEvent(transaction, domain.PaidEvent(payment, amountCents)); err != nil {
+		return domain.Payment{}, false, err
+	}
+	if err := transaction.Commit(); err != nil {
+		return domain.Payment{}, false, err
+	}
+	return payment, false, nil
+}
+
 // RecordWebhook inserta webhook_id para garantizar idempotencia de eventos que no liquidan.
 func (repository *SQLiteRepository) RecordWebhook(webhookID string) (bool, error) {
 	if webhookID == "" {

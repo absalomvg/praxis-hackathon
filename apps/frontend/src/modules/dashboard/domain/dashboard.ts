@@ -91,9 +91,22 @@ export const ACTIVE_SCHEDULE_CHANNELS: readonly {
 export const SCHEDULE_CHANNEL_LABELS: Record<ScheduleDeliveryChannel, string> = {
   CODI_PUSH: 'CoDi® al celular',
   CODI_QR: 'QR CoDi®',
-  PAYMENT_LINK_WA: 'CoDi® al celular',
-  PAYMENT_LINK: 'QR CoDi®',
+  PAYMENT_LINK_WA: 'Enlace por WhatsApp',
+  PAYMENT_LINK: 'Enlace de tarjeta',
 };
+
+/** Channels the schedule form offers. Card links appear only when the profile says they are on. */
+export function scheduleChannelOptions(paymentLinks: boolean): readonly {
+  readonly id: ScheduleDeliveryChannel;
+  readonly label: string;
+}[] {
+  const channels: { id: ScheduleDeliveryChannel; label: string }[] = [
+    { id: 'CODI_PUSH', label: SCHEDULE_CHANNEL_LABELS.CODI_PUSH },
+    { id: 'CODI_QR', label: SCHEDULE_CHANNEL_LABELS.CODI_QR },
+  ];
+  if (paymentLinks) channels.push({ id: 'PAYMENT_LINK', label: SCHEDULE_CHANNEL_LABELS.PAYMENT_LINK });
+  return channels;
+}
 
 export interface ClientGroup {
   readonly groupId: string;

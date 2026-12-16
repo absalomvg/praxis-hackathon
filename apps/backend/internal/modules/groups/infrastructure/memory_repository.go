@@ -10,10 +10,22 @@ import (
 )
 
 // MemoryRepository guarda grupos y cobros programados mientras el proceso vive.
+type runKey struct {
+	scheduleID string
+	runDate    string
+	clientID   string
+}
+
+type scheduleRun struct {
+	vendorID string
+	chargeID string
+}
+
 type MemoryRepository struct {
 	mutex     sync.Mutex
 	groups    map[string]domain.Group
 	schedules map[string]domain.Schedule
+	runs      map[runKey]scheduleRun
 }
 
 // NewMemoryRepository crea el almacén vacío.
@@ -21,6 +33,7 @@ func NewMemoryRepository() *MemoryRepository {
 	return &MemoryRepository{
 		groups:    map[string]domain.Group{},
 		schedules: map[string]domain.Schedule{},
+		runs:      map[runKey]scheduleRun{},
 	}
 }
 
@@ -138,6 +151,11 @@ func (repository *MemoryRepository) DeleteSchedule(vendorID, scheduleID string) 
 		return domain.ErrScheduleNotFound
 	}
 	delete(repository.schedules, scheduleID)
+	for key := range repository.runs {
+		if key.scheduleID == scheduleID {
+			delete(repository.runs, key)
+		}
+	}
 	return nil
 }
 
@@ -154,7 +172,57 @@ func (repository *MemoryRepository) RemoveForVendor(vendorID string) error {
 			delete(repository.schedules, id)
 		}
 	}
+	for key, run := range repository.runs {
+		if run.vendorID == vendorID {
+			delete(repository.runs, key)
+		}
+	}
 	return nil
+}
+
+func (repository *MemoryRepository) ClaimRun(scheduleID, runDate, vendorID, clientID string) (bool, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	key := runKey{scheduleID: scheduleID, runDate: runDate, clientID: clientID}
+	run, found := repository.runs[key]
+	if found && run.chargeID != "" {
+		return true, nil
+	}
+	if !found {
+		repository.runs[key] = scheduleRun{vendorID: vendorID}
+	}
+	return false, nil
+}
+
+func (repository *MemoryRepository) CompleteRun(scheduleID, runDate, clientID, chargeID string) error {
+	if chargeID == "" {
+		return domain.ErrCollector
+	}
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	key := runKey{scheduleID: scheduleID, runDate: runDate, clientID: clientID}
+	run, found := repository.runs[key]
+	if !found {
+		return domain.ErrScheduleNotFound
+	}
+	if run.chargeID != "" {
+		return nil
+	}
+	run.chargeID = chargeID
+	repository.runs[key] = run
+	return nil
+}
+
+func (repository *MemoryRepository) ListActiveSchedules() ([]domain.Schedule, error) {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	active := make([]domain.Schedule, 0)
+	for _, schedule := range repository.schedules {
+		if schedule.Active {
+			active = append(active, schedule)
+		}
+	}
+	return active, nil
 }
 
 func groupsOf(records map[string]domain.Group, vendorID string) []domain.Group {

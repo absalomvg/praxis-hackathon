@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/mail"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -162,22 +163,54 @@ func EncodeRegistration(user User) ([]byte, bool) {
 	return body, true
 }
 
+// PeyRejection is a non-success Pey response. The body may still carry the bank id.
+type PeyRejection struct {
+	Status int
+	Body   []byte
+}
+
+func (err *PeyRejection) Error() string {
+	return "pey respondió " + strconv.Itoa(err.Status)
+}
+
 // DecodeBankAccount lee el id y el estado que Pey devolvió.
 func DecodeBankAccount(body []byte) (BankAccount, bool) {
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
+	id, status, ok := peyBankFields(body)
+	if !ok {
 		return BankAccount{}, false
 	}
-	id, _ := payload[definitions.PeyID].(string)
-	status, _ := payload[definitions.PeyCodiStatus].(string)
 	account := BankAccount{ID: id, Status: status}
-	_, ok := AttachBankAccount(User{}, account)
-	return account, ok
+	_, attached := AttachBankAccount(User{}, account)
+	return account, attached
+}
+
+// ApplyPeyPayload copies a Pey id onto the user when the payload contains one.
+// A known codiStatus replaces the current one. A missing or unknown status stays as it is.
+func ApplyPeyPayload(user User, body []byte) (User, bool) {
+	id, status, ok := peyBankFields(body)
+	if !ok || id == "" {
+		return user, false
+	}
+	user.BankAccountID = id
+	if KnownCodiStatus(status) {
+		user.CodiStatus = status
+	}
+	return user, true
+}
+
+func peyBankFields(body []byte) (id, status string, ok bool) {
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return "", "", false
+	}
+	id, _ = payload[definitions.PeyID].(string)
+	status, _ = payload[definitions.PeyCodiStatus].(string)
+	return strings.TrimSpace(id), strings.TrimSpace(status), true
 }
 
 // AttachBankAccount copia el id y el estado de Pey al usuario cuando ambos son válidos.
 func AttachBankAccount(user User, account BankAccount) (User, bool) {
-	if account.ID == "" || !knownCodiStatus(account.Status) {
+	if account.ID == "" || !KnownCodiStatus(account.Status) {
 		return user, false
 	}
 	user.BankAccountID = account.ID
@@ -199,7 +232,8 @@ func accountHolder(user User) (name, entity string, ok bool) {
 	}
 }
 
-func knownCodiStatus(status string) bool {
+// KnownCodiStatus reports whether Pey named a status this app stores.
+func KnownCodiStatus(status string) bool {
 	switch status {
 	case definitions.CodiPending, definitions.CodiProcessing, definitions.CodiActive, definitions.CodiError:
 		return true

@@ -17,7 +17,6 @@ import (
 	"contractors-platform/backend/internal/platform/database"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -480,13 +479,13 @@ func TestArchivedClientsAreHiddenAndCannotBeCharged(t *testing.T) {
 	}
 }
 
-func TestUnknownPeyStatusDoesNotOverwriteUser(t *testing.T) {
+func TestUnknownPeyStatusKeepsTheBankID(t *testing.T) {
 	pey := &scriptedPey{response: []byte(`{"id":"01BANK","codiStatus":"MAYBE"}`)}
 	h := newHarness(accdomain.StrictPolicy(), pey)
 	cookie := signUpAndVerify(t, h, "peymaybe@praxis.mx", "5512345678", "123456")
 
 	response := submit(h.handler, validInput(), cookie)
-	if response.Code != http.StatusCreated || pey.calls != 1 {
+	if response.Code != http.StatusCreated || pey.calls != 1 || !strings.Contains(response.Body.String(), `"codiStatus":"not_registered"`) {
 		t.Fatalf("create: %d calls=%d %s", response.Code, pey.calls, response.Body)
 	}
 	var created struct {
@@ -494,7 +493,7 @@ func TestUnknownPeyStatusDoesNotOverwriteUser(t *testing.T) {
 	}
 	_ = json.Unmarshal(response.Body.Bytes(), &created)
 	stored, found := h.onbRepo.Find(created.ID)
-	if !found || stored.BankAccountID != "" || stored.CodiStatus != domain.NotRegisteredStatus() {
+	if !found || stored.BankAccountID != "01BANK" || stored.CodiStatus != onbdefs.CodiNotRegistered {
 		t.Fatalf("stored: found=%v %+v", found, stored)
 	}
 }
@@ -672,6 +671,65 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestHealthReportsADownDatabase(t *testing.T) {
+	handler, err := NewWith(Dependencies{
+		Onboardings: infrastructure.NewMemoryRepository(),
+		Accounts:    accinfra.NewMemoryRepository(),
+		Banks:       infrastructure.NewUnavailablePey(),
+		Hasher:      accounts.NewPBKDF2Hasher(1_000),
+		Mailer:      accounts.NewLogMailer(),
+		Policy:      accdomain.StrictPolicy(),
+		Clock:       time.Now,
+		Ready:       func(context.Context) error { return errors.New("turso down") },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := doJSON(handler, http.MethodGet, "/api/health", nil, nil)
+	var body map[string]any
+	if response.Code != http.StatusServiceUnavailable || json.Unmarshal(response.Body.Bytes(), &body) != nil || body["status"] != "unavailable" {
+		t.Fatalf("health: %d %s", response.Code, response.Body)
+	}
+}
+
+func TestScheduleTickRequiresTheServerSecret(t *testing.T) {
+	base := Dependencies{
+		Onboardings: infrastructure.NewMemoryRepository(),
+		Accounts:    accinfra.NewMemoryRepository(),
+		Banks:       infrastructure.NewUnavailablePey(),
+		Hasher:      accounts.NewPBKDF2Hasher(1_000),
+		Mailer:      accounts.NewLogMailer(),
+		Policy:      accdomain.StrictPolicy(),
+		Clock:       time.Now,
+	}
+	closed, err := NewWith(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response := doJSON(closed, http.MethodPost, "/internal/schedules/tick", nil, nil); response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("empty secret: %d %s", response.Code, response.Body)
+	}
+	base.ScheduleTickSecret = "tick-secret"
+	open, err := NewWith(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/internal/schedules/tick", nil)
+	request.Header.Set("Authorization", "Bearer wrong")
+	denied := httptest.NewRecorder()
+	open.ServeHTTP(denied, request)
+	if denied.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong token: %d %s", denied.Code, denied.Body)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/internal/schedules/tick", nil)
+	request.Header.Set("Authorization", "Bearer tick-secret")
+	allowed := httptest.NewRecorder()
+	open.ServeHTTP(allowed, request)
+	if allowed.Code != http.StatusOK || !strings.Contains(allowed.Body.String(), `"ran":0`) {
+		t.Fatalf("tick: %d %s", allowed.Code, allowed.Body)
+	}
+}
+
 func TestMalformedRequests(t *testing.T) {
 	h := newHarness(accdomain.StrictPolicy(), nil)
 	cookie := signUpAndVerify(t, h, "mal@praxis.mx", "5512345678", "123456")
@@ -697,7 +755,7 @@ func TestHTTPStatusCodes(t *testing.T) {
 		status                          int
 	}{
 		{"GET", "/api/health", "", "", false, 200},
-		{"GET", "/api/contractors", "", "", false, 200},
+		{"GET", "/api/contractors", "", "", false, 404},
 		{"GET", "/api/onboarding/missing", "", "", false, 401},
 		{"GET", "/api/onboarding/missing", "", "", true, 404},
 		{"PUT", "/api/onboarding", "", "", false, 405},
@@ -927,8 +985,8 @@ func TestStrictAuthFlowLockoutAndRecovery(t *testing.T) {
 	_ = json.Unmarshal(onbRes.Body.Bytes(), &created)
 
 	secondOnb := submit(h.handler, validInput(), cookie)
-	if secondOnb.Code != http.StatusConflict {
-		t.Fatalf("expected 409 on second onboarding, got %d %s", secondOnb.Code, secondOnb.Body)
+	if secondOnb.Code != http.StatusConflict || !strings.Contains(secondOnb.Body.String(), `"already_onboarded"`) {
+		t.Fatalf("expected 409 already_onboarded, got %d %s", secondOnb.Code, secondOnb.Body)
 	}
 
 	sessRes := doJSON(h.handler, http.MethodGet, "/api/auth/session", nil, cookie)
@@ -1062,46 +1120,19 @@ func TestStrictAuthFlowLockoutAndRecovery(t *testing.T) {
 	}
 }
 
-func TestDemoModeAndSeedIdempotency(t *testing.T) {
+func TestStartupDoesNotSeedADemoAccount(t *testing.T) {
 	h := newHarness(accdomain.DemoPolicy(), nil)
 
-	// Config exposes demo credentials & flags.
 	cfg := doJSON(h.handler, http.MethodGet, "/api/auth/config", nil, nil)
-	if cfg.Code != http.StatusOK || !strings.Contains(cfg.Body.String(), definitions.DemoEmail) {
+	if cfg.Code != http.StatusOK || strings.Contains(cfg.Body.String(), definitions.DemoEmail) || !strings.Contains(cfg.Body.String(), `"demoAccount":null`) {
 		t.Fatalf("config: %d %s", cfg.Code, cfg.Body)
 	}
-
-	// Demo login works without PIN and points to seeded contractor.
 	demoRes := doJSON(h.handler, http.MethodPost, "/api/auth/demo", nil, nil)
-	if demoRes.Code != http.StatusOK {
+	if demoRes.Code != http.StatusNotFound {
 		t.Fatalf("demo login: %d %s", demoRes.Code, demoRes.Body)
 	}
-	demoCookie := sessionCookieFrom(demoRes)
-	var demoPayload struct {
-		Account struct {
-			ContractorID string `json:"contractorId"`
-			Demo         bool   `json:"demo"`
-		} `json:"account"`
-	}
-	_ = json.Unmarshal(demoRes.Body.Bytes(), &demoPayload)
-	if demoPayload.Account.ContractorID == "" || !demoPayload.Account.Demo {
-		t.Fatalf("unexpected demo account: %s", demoRes.Body)
-	}
-	dashPath := strings.Replace(dashboardpresentation.ProfilePath, "{"+dashboardpresentation.PathParamContractorID+"}", demoPayload.Account.ContractorID, 1)
-	profileRes := doJSON(h.handler, http.MethodGet, dashPath, nil, demoCookie)
-	if profileRes.Code != http.StatusOK || !strings.Contains(profileRes.Body.String(), "Ana García López") {
-		t.Fatalf("demo profile: %d %s", profileRes.Code, profileRes.Body)
-	}
 
-	// Demo account cannot change PIN via recovery.
-	demoReset := doJSON(h.handler, http.MethodPost, "/api/auth/pin-recovery/confirm", map[string]string{
-		"identifier": definitions.DemoEmail, "pin": "999999",
-	}, nil)
-	if demoReset.Code != http.StatusForbidden {
-		t.Fatalf("expected 403 on demo PIN reset, got %d %s", demoReset.Code, demoReset.Body)
-	}
-
-	// New account can onboard without verifying email, and devCode is exposed on demand.
+	// A relaxed test policy can still onboard without verifying email, and devCode is exposed on demand.
 	signup := doJSON(h.handler, http.MethodPost, "/api/auth/signup", map[string]string{
 		"email": "nuevo@praxis.mx", "phone": "5588887777", "pin": "112233",
 	}, nil)
@@ -1177,18 +1208,17 @@ func TestDemoModeAndSeedIdempotency(t *testing.T) {
 		}
 	}
 	var count int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE email = ?`, definitions.DemoEmail).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("expected exactly 1 demo account, got count=%d err=%v", count, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE email = ?`, definitions.DemoEmail).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("expected no demo account, got count=%d err=%v", count, err)
 	}
 	var onbCount int
-	if err := db.QueryRow(`SELECT COUNT(*) FROM bank_accounts WHERE clabe = ?`, demoContractorInput().CLABE).Scan(&onbCount); err != nil || onbCount != 1 {
-		t.Fatalf("expected exactly 1 demo bank account, got count=%d err=%v", onbCount, err)
+	if err := db.QueryRow(`SELECT COUNT(*) FROM bank_accounts`).Scan(&onbCount); err != nil || onbCount != 0 {
+		t.Fatalf("expected no seeded bank account, got count=%d err=%v", onbCount, err)
 	}
 	var clientCount int
-	if err := clientsDB.QueryRow(`SELECT COUNT(*) FROM clients`).Scan(&clientCount); err != nil || clientCount != 1 {
-		t.Fatalf("expected exactly 1 demo first client, got count=%d err=%v", clientCount, err)
+	if err := clientsDB.QueryRow(`SELECT COUNT(*) FROM clients`).Scan(&clientCount); err != nil || clientCount != 0 {
+		t.Fatalf("expected no seeded client, got count=%d err=%v", clientCount, err)
 	}
-	_ = fmt.Sprintf("verified")
 }
 
 func TestPaymentRefreshesPendingCodiStatusFromPey(t *testing.T) {

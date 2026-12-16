@@ -62,7 +62,9 @@ type Contractor struct {
 	// CodiStatus is the Pey bank activation status owned by onboarding.
 	CodiStatus string
 	// BankReady is true when onboarding reports the Pey account can receive charges.
-	BankReady     bool
+	BankReady bool
+	// PaymentLinks is true when card links are offered: the flag is on and both return URLs are HTTPS.
+	PaymentLinks  bool
 	FirstCustomer FirstCustomer
 }
 
@@ -101,6 +103,8 @@ type Business struct {
 	ClabeLast4 *string
 	CodiStatus string
 	BankReady  bool
+	// PaymentLinks tells the charge screen to offer a card link. Money for that method is collected by Pey.
+	PaymentLinks bool
 }
 
 type OnboardingSummary struct {
@@ -128,6 +132,7 @@ func NewProfile(contractor Contractor) Profile {
 			ClabeLast4:   optionalString(contractor.ClabeLast4),
 			CodiStatus:   contractor.CodiStatus,
 			BankReady:    contractor.BankReady,
+			PaymentLinks: contractor.PaymentLinks,
 		},
 		FirstCustomer: contractor.FirstCustomer,
 		Onboarding:    OnboardingSummary{Status: status, PendingFields: pending},

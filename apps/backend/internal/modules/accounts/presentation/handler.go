@@ -61,7 +61,6 @@ type Handler struct {
 	sessions     *application.Sessions
 	verification *application.EmailVerification
 	recovery     *application.PINRecovery
-	demo         *application.Demo
 	deletion     *application.AccountDeletion
 	guard        *Guard
 	policy       domain.Policy
@@ -75,7 +74,6 @@ func New(
 	sessions *application.Sessions,
 	verification *application.EmailVerification,
 	recovery *application.PINRecovery,
-	demo *application.Demo,
 	deletion *application.AccountDeletion,
 	guard *Guard,
 	policy domain.Policy,
@@ -87,7 +85,6 @@ func New(
 		sessions:     sessions,
 		verification: verification,
 		recovery:     recovery,
-		demo:         demo,
 		deletion:     deletion,
 		guard:        guard,
 		policy:       policy,
@@ -138,18 +135,10 @@ func decodeJSON(writer http.ResponseWriter, request *http.Request, target any) b
 }
 
 func (h *Handler) Config(writer http.ResponseWriter, _ *http.Request) {
-	var demoInfo *demoAccountInfo
-	if h.policy.DemoAccount {
-		demoInfo = &demoAccountInfo{
-			Email: definitions.DemoEmail,
-			Phone: definitions.DemoPhoneDisplay,
-			PIN:   definitions.DemoPIN,
-		}
-	}
 	writeJSON(writer, http.StatusOK, configResponse{
 		EmailVerificationRequired: h.policy.RequireEmailVerification,
 		PinResetRequiresCode:      h.policy.PINResetRequiresCode,
-		DemoAccount:               demoInfo,
+		DemoAccount:               nil,
 	})
 }
 
@@ -203,20 +192,6 @@ func (h *Handler) LogIn(writer http.ResponseWriter, request *http.Request) {
 	}
 	if errors.Is(err, domain.ErrInvalidCredential) {
 		writeJSON(writer, http.StatusUnauthorized, errorResponse{Message: definitions.MessageInvalidCredential})
-		return
-	}
-	if err != nil {
-		writeJSON(writer, http.StatusInternalServerError, errorResponse{Message: definitions.MessageServerFailure})
-		return
-	}
-	setSessionCookie(writer, request, token)
-	writeJSON(writer, http.StatusOK, sessionResponse{Account: toAccountDTO(account)})
-}
-
-func (h *Handler) LogInDemo(writer http.ResponseWriter, request *http.Request) {
-	account, token, err := h.demo.LogInDemo(request.Context())
-	if errors.Is(err, application.ErrDemoDisabled) {
-		writeJSON(writer, http.StatusNotFound, errorResponse{Message: definitions.MessageNotFound})
 		return
 	}
 	if err != nil {

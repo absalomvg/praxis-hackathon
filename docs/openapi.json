@@ -3,7 +3,7 @@
   "info": {
     "title": "Contractors Platform API",
     "version": "0.1.0",
-    "description": "REST API for Mexican micro-businesses to issue charges to their customers, collect them through pey (CoDi or payment link) and follow them in a dashboard. In code, the business is a “contractor” and its id is the onboarding record id. English field names; Spanish human-facing errors."
+    "description": "REST API for a vendor to charge their own clients through pey (CoDi or, when enabled, a card link) and follow them in a dashboard. The path segment contractorId is the vendor id (the onboarding record id). There is no public directory of vendors. English field names; Spanish human-facing errors."
   },
   "servers": [
     {
@@ -11,6 +11,41 @@
     }
   ],
   "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "getHealth",
+        "tags": ["meta"],
+        "summary": "Process and database readiness",
+        "responses": {
+          "200": {
+            "description": "Ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status"],
+                  "properties": { "status": { "type": "string", "enum": ["ok"] } }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database ping failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["status"],
+                  "properties": { "status": { "type": "string", "enum": ["unavailable"] } }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/config": {
       "get": {
         "operationId": "getAuthConfig",
@@ -164,37 +199,6 @@
         }
       }
     },
-    "/api/auth/demo": {
-      "post": {
-        "operationId": "logInDemo",
-        "tags": [
-          "auth"
-        ],
-        "summary": "Sign in as the seeded demo account when demo mode is enabled",
-        "responses": {
-          "200": {
-            "description": "Authenticated as demo",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Demo mode disabled",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/auth/logout": {
       "post": {
         "operationId": "logOut",
@@ -216,7 +220,7 @@
           "auth"
         ],
         "summary": "Delete the authenticated account and the business data Praxis stores for it",
-        "description": "Erases the session, the account, and — when the account owns a contractor — that contractor's charges (Pey attempts and the event log), clients including archived ones, and onboarding record (business profile and the bank account stored here). Email verification is not required. The seeded demo account is rejected with 403 and code demo_protected. Pey exposes no API to delete the remote bank account, so this call does not contact Pey. pey_webhooks rows are idempotency keys and are kept.",
+        "description": "Erases the session, the account, and — when the account owns a contractor — that contractor's charges (Pey attempts and the event log), clients including archived ones, and onboarding record (business profile and the bank account stored here). Email verification is not required. A row still flagged as a demo account is rejected with 403 and code demo_protected. Pey exposes no API to delete the remote bank account, so this call does not contact Pey. pey_webhooks rows are idempotency keys and are kept.",
         "security": [
           {
             "cookieAuth": []
@@ -553,7 +557,7 @@
             }
           },
           "409": {
-            "description": "Account already has a contractor",
+            "description": "Account already has a contractor (`already_onboarded`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -910,7 +914,7 @@
       "post": {
         "operationId": "createPayment",
         "summary": "Create a payment link, CoDi QR, or direct CoDi charge for a vendor's client",
-        "description": "The screen sends the amount and the client. The service loads that vendor's stored bank id and does not accept a bank id or CLABE in the body. A payment link cannot name the vendor CLABE in Pey; the stored bank id still records which vendor the charge belongs to. A CoDi QR sends that bank id. A direct CoDi charge (CODI_PUSH) sends that bank id and the client's stored 10-digit phone to Pey POST /codi/pn.",
+        "description": "The screen sends the amount and the client. The service loads that vendor's stored bank id and does not accept a bank id or CLABE in the body. A payment link cannot name the vendor CLABE in Pey; Pey collects that payment on its platform account. PAYMENT_LINK is accepted only when PEY_ALLOW_PAYMENT_LINKS is true and both return URLs are HTTPS. The dashboard offers it only when the profile reports paymentLinks. A paid link settles through the Pey webhook payment_link.status_updated. A CoDi QR sends the vendor bank id. A direct CoDi charge (CODI_PUSH) sends that bank id and the client's stored 10-digit phone to Pey POST /codi/pn.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1134,6 +1138,59 @@
         "security": [{ "cookieAuth": [] }]
       }
     },
+    "/api/payments/poster-qr": {
+      "post": {
+        "operationId": "createPosterQr",
+        "tags": ["payments"],
+        "summary": "Create a standing open-amount CoDi QR for the counter poster",
+        "description": "Pey receives amount 0 and expiration 0. The QR id is stored. A later codi.qr.payment_received webhook creates one paid walk-in charge for the amount Pey reports, in centavos. The same webhook-id does not create a second charge.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PosterQrRequest" } } }
+        },
+        "responses": {
+          "201": { "description": "Poster QR created", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PosterQrResponse" } } } },
+          "401": { "description": "Not authenticated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "422": { "description": "Bank account is not ACTIVE", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "502": { "description": "Pey did not return a usable QR", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        },
+        "security": [{ "cookieAuth": [] }]
+      }
+    },
+    "/api/webhooks/pey": {
+      "post": {
+        "operationId": "peyWebhook",
+        "tags": ["payments"],
+        "summary": "Receive a signed Pey notification",
+        "description": "Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) is required whenever PEY_API_KEY is set. Without PEY_WEBHOOK_SECRET the route answers 503. codi.qr.payment_received and codi.pn.payment_received settle the matching charge and append payment_received. A poster QR with a positive amount in pesos becomes one paid charge. bank.account.updated updates codiStatus and the response never includes the CLABE.",
+        "parameters": [
+          { "name": "webhook-id", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "webhook-timestamp", "in": "header", "required": false, "schema": { "type": "string" } },
+          { "name": "webhook-signature", "in": "header", "required": false, "schema": { "type": "string" } }
+        ],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object" } } } },
+        "responses": {
+          "200": { "description": "settled, duplicate, unmatched, acknowledged, or updated" },
+          "401": { "description": "Invalid signature or stale timestamp" },
+          "503": { "description": "Pey is enabled and PEY_WEBHOOK_SECRET is empty" }
+        },
+        "security": []
+      }
+    },
+    "/internal/schedules/tick": {
+      "post": {
+        "operationId": "runDueSchedules",
+        "tags": ["groups"],
+        "summary": "Run schedules whose Mexico City date and time have arrived",
+        "description": "Cloud Scheduler calls this every minute with Authorization: Bearer SCHEDULE_TICK_SECRET. An empty secret answers 503. A run is idempotent per schedule, nextRunDate and client.",
+        "responses": {
+          "200": { "description": "How many schedules ran or failed", "content": { "application/json": { "schema": { "type": "object", "required": ["ran", "failed"], "properties": { "ran": { "type": "integer" }, "failed": { "type": "integer" } } } } } },
+          "401": { "description": "Wrong bearer token" },
+          "503": { "description": "SCHEDULE_TICK_SECRET is empty" }
+        },
+        "security": []
+      }
+    },
     "/api/contractors/{contractorId}/clients": {
       "get": {
         "operationId": "listVendorClients",
@@ -1143,6 +1200,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": { "type": "string", "minLength": 1 }
           },
           {
@@ -1184,6 +1242,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": { "type": "string", "minLength": 1 }
           }
         ],
@@ -1226,7 +1285,7 @@
         "operationId": "getVendorClient",
         "summary": "Read one client of a vendor",
         "parameters": [
-          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "contractorId", "in": "path", "required": true, "description": "Vendor id. The path name stays contractorId so existing clients keep working.", "schema": { "type": "string", "minLength": 1 } },
           { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
         "responses": {
@@ -1245,7 +1304,7 @@
         "operationId": "updateVendorClient",
         "summary": "Replace the editable profile of a client",
         "parameters": [
-          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "contractorId", "in": "path", "required": true, "description": "Vendor id. The path name stays contractorId so existing clients keep working.", "schema": { "type": "string", "minLength": 1 } },
           { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
         "requestBody": {
@@ -1279,7 +1338,7 @@
         "summary": "Archive a client (mark inactive)",
         "description": "Archived clients are hidden from the default list and cannot receive new charges (POST /api/payments answers 422 on `clientId`). Their history and phone stay reserved. Idempotent: archiving again keeps the original `archivedAt`.",
         "parameters": [
-          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "contractorId", "in": "path", "required": true, "description": "Vendor id. The path name stays contractorId so existing clients keep working.", "schema": { "type": "string", "minLength": 1 } },
           { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
         "responses": {
@@ -1306,7 +1365,7 @@
         "summary": "Restore an archived client",
         "description": "Makes the client active again. Idempotent.",
         "parameters": [
-          { "name": "contractorId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } },
+          { "name": "contractorId", "in": "path", "required": true, "description": "Vendor id. The path name stays contractorId so existing clients keep working.", "schema": { "type": "string", "minLength": 1 } },
           { "name": "clientId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
         ],
         "responses": {
@@ -1341,7 +1400,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1365,7 +1424,9 @@
                     "activity": "Electrical installations",
                     "rfc": "AAA010101AAA",
                     "taxpayerType": "company",
-                    "clabeLast4": "7771"
+                    "clabeLast4": "7771",
+                    "bankReady": true,
+                    "paymentLinks": false
                   },
                   "firstCustomer": {
                     "name": "Abarrotes Luis",
@@ -1443,7 +1504,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1619,7 +1680,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1739,7 +1800,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -1868,7 +1929,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2029,7 +2090,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Business id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2214,7 +2275,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Business id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2265,7 +2326,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Business id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2366,7 +2427,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Business id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2463,7 +2524,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Business id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2550,7 +2611,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2640,7 +2701,7 @@
             "name": "contractorId",
             "in": "path",
             "required": true,
-            "description": "Contractor id (onboarding record id).",
+            "description": "Vendor id. The path name stays contractorId so existing clients keep working.",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -2767,7 +2828,7 @@
         "operationId": "runSchedule",
         "tags": ["groups"],
         "summary": "Create one charge per active member and advance nextRunDate",
-        "description": "PAYMENT_LINK_WA creates a PAYMENT_LINK charge. The reminder stays on POST /api/payments/{id}/remind.",
+        "description": "Retries skip members who already have a charge for this nextRunDate. The date advances only after every member succeeds. CODI_PUSH and CODI_QR are the channels the screen offers. PAYMENT_LINK and PAYMENT_LINK_WA are rejected while payment links are off.",
         "responses": {
           "200": { "description": "Schedule after the run", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCharge" } } } },
           "422": { "description": "Paused, or no active member remains", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
@@ -2776,6 +2837,24 @@
       }
     },
     "/api/contractors/{contractorId}/schedules/{scheduleId}": {
+      "patch": {
+        "operationId": "updateSchedule",
+        "tags": ["groups"],
+        "summary": "Replace a schedule template",
+        "description": "Updates title, concept, amount, frequency, next date, time, and channel. Does not create a charge. Active state and the last run stay as stored. PAYMENT_LINK is rejected while payment links are off.",
+        "parameters": [
+          { "name": "contractorId", "in": "path", "required": true, "description": "Vendor id. The path name stays contractorId so existing clients keep working.", "schema": { "type": "string", "minLength": 1 } },
+          { "name": "scheduleId", "in": "path", "required": true, "schema": { "type": "string", "minLength": 1 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledChargeWrite" } } }
+        },
+        "responses": {
+          "200": { "description": "Updated", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ScheduledCharge" } } } },
+          "422": { "description": "Invalid template", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      },
       "delete": {
         "operationId": "deleteSchedule",
         "tags": ["groups"],
@@ -2831,7 +2910,7 @@
           "frequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly", "bimonthly"] },
           "nextRunDate": { "type": "string", "format": "date" },
           "runTime": { "type": "string" },
-          "channel": { "type": "string", "enum": ["PAYMENT_LINK_WA", "CODI_PUSH", "PAYMENT_LINK"] },
+          "channel": { "type": "string", "enum": ["CODI_PUSH", "CODI_QR", "PAYMENT_LINK_WA", "PAYMENT_LINK"] },
           "active": { "type": "boolean" },
           "lastRunAt": { "type": "string" },
           "createdAt": { "type": "string" }
@@ -2850,7 +2929,7 @@
           "frequency": { "type": "string", "enum": ["once", "weekly", "biweekly", "monthly", "bimonthly"] },
           "nextRunDate": { "type": "string", "format": "date" },
           "runTime": { "type": "string" },
-          "channel": { "type": "string", "enum": ["PAYMENT_LINK_WA", "CODI_PUSH", "PAYMENT_LINK"] }
+          "channel": { "type": "string", "enum": ["CODI_PUSH", "CODI_QR", "PAYMENT_LINK_WA", "PAYMENT_LINK"] }
         }
       },
       "VendorClient": {
@@ -3066,6 +3145,26 @@
               "CODI_PUSH"
             ]
           }
+        }
+      },
+      "PosterQrRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["vendorId"],
+        "properties": {
+          "vendorId": { "type": "string" },
+          "concept": { "type": "string" }
+        }
+      },
+      "PosterQrResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "qrString", "concept"],
+        "properties": {
+          "id": { "type": "string" },
+          "qrString": { "type": "string" },
+          "qrImage": { "type": "string" },
+          "concept": { "type": "string" }
         }
       },
       "PaymentIntent": {
@@ -3423,7 +3522,8 @@
           "rfc",
           "taxpayerType",
           "clabeLast4",
-          "bankReady"
+          "bankReady",
+          "paymentLinks"
         ],
         "properties": {
           "name": {
@@ -3474,6 +3574,10 @@
           "bankReady": {
             "type": "boolean",
             "description": "True when the deposit account can receive CoDi charges (same rule as onboarding `bankReady`)."
+          },
+          "paymentLinks": {
+            "type": "boolean",
+            "description": "True only when PEY_ALLOW_PAYMENT_LINKS is set and both card-link return URLs are HTTPS. A card link is collected by Pey and does not settle to the vendor CLABE. CoDi stays the default while this is false."
           }
         }
       },
@@ -4703,6 +4807,7 @@
             "type": "boolean"
           },
           "demoAccount": {
+            "description": "Always null. The API does not seed or expose a demo account.",
             "type": [
               "object",
               "null"
@@ -4828,7 +4933,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "kobrala_session",
-        "description": "HttpOnly session cookie issued by /api/auth/signup, /api/auth/login, /api/auth/demo, or /api/auth/pin-recovery/confirm."
+        "description": "HttpOnly session cookie issued by /api/auth/signup, /api/auth/login, or /api/auth/pin-recovery/confirm."
       }
     }
   },

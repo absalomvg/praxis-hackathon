@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -13,15 +14,30 @@ import (
 
 // dashboardSources adapts the public APIs of onboarding, payments and clients to the
 // dashboard's ports. Values are copied as they are: each module stays the owner of its data.
-func dashboardSources(profiles onboarding.Reader, plans onboarding.Plans, ledger payments.Module, directory clients.Directory, now func() time.Time) dashboard.Sources {
+func dashboardSources(profiles onboarding.Reader, plans onboarding.Plans, ledger payments.Module, directory clients.Directory, now func() time.Time, paymentLinks bool) dashboard.Sources {
 	return dashboard.Sources{
-		Profiles:  dashboard.NewOnboardingSource(profiles),
+		Profiles:  linkProfiles{base: dashboard.NewOnboardingSource(profiles), enabled: paymentLinks},
 		Plans:     dashboardPlans{plans: plans},
 		Charges:   dashboardCharges{ledger: ledger.Ledger},
 		Customers: dashboardCustomers{directory: directory},
 		Commands:  dashboardCommands{commands: ledger.Commands},
 		Now:       now,
 	}
+}
+
+// linkProfiles copies whether card links are offered. Onboarding does not own that flag.
+type linkProfiles struct {
+	base    dashdomain.ProfileSource
+	enabled bool
+}
+
+func (profiles linkProfiles) FindContractor(ctx context.Context, id string) (dashdomain.Contractor, error) {
+	contractor, err := profiles.base.FindContractor(ctx, id)
+	if err != nil {
+		return contractor, err
+	}
+	contractor.PaymentLinks = profiles.enabled
+	return contractor, nil
 }
 
 type dashboardPlans struct{ plans onboarding.Plans }

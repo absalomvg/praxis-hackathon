@@ -89,8 +89,12 @@ func TestPeyWebhookVerifiesSignatureSettlesAndDeduplicates(t *testing.T) {
 	}
 
 	items, err := repo.ListByVendor(saved.VendorID)
-	if err != nil || len(items) != 1 || items[0].Status != definitions.ChargePaid || items[0].PaidAt == "" || items[0].PaidMethod != definitions.PaidCodi {
+	if err != nil || len(items) != 1 || items[0].Status != definitions.ChargePaid || items[0].PaidAt == "" || items[0].PaidMethod != definitions.PaidCodi || items[0].PaidCents != items[0].AmountCents {
 		t.Fatalf("expected settled payment, got %+v err=%v", items, err)
+	}
+	events, err := repo.EventsByPayment(saved.ID)
+	if err != nil || !hasEvent(events, definitions.EventPaymentReceived) {
+		t.Fatalf("dashboard event: %+v err=%v", events, err)
 	}
 
 	// Replaying the same webhook-id must be idempotent.
@@ -193,5 +197,92 @@ func TestPeyWebhookHandlesBankAccountUpdatedWithoutLeakingCLABE(t *testing.T) {
 	dup := postWebhook(handler, payload, headers)
 	if dup.Code != http.StatusOK || !bytes.Contains(dup.Body.Bytes(), []byte(`"duplicate"`)) {
 		t.Fatalf("expected duplicate on replay, got %d %s", dup.Code, dup.Body.String())
+	}
+}
+
+func TestSignedPushWebhookSettlesAndRecordsPaymentReceived(t *testing.T) {
+	repo := infrastructure.NewMemoryRepository()
+	attempt := domain.NewAttempt("pay-push", definitions.MethodCodiPush, "bank-1", webhookNow())
+	saved, err := repo.Create(domain.Payment{
+		ID: "pay-push", VendorID: "vendor-1", ClientName: "Luis López", Concept: "Revisión",
+		AmountCents: 45000, Status: definitions.ChargePending, Version: definitions.FirstVersion,
+		Attempt: domain.AttachResult(attempt, domain.Result{PeyID: "01PUSH"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("test-pey-secret-key"))
+	handler := PeyWebhook(repo, domain.WebhookPolicy{Secret: secret, Required: true}, webhookNow)
+	payload := []byte(`{"type":"codi.pn.payment_received","transactionId":"01PUSH","amount":450}`)
+	response := postWebhook(handler, payload, map[string]string{
+		"webhook-id": "wh_push", "webhook-timestamp": "1790724818",
+		"webhook-signature": signWebhook(secret, "wh_push", "1790724818", payload),
+	})
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"settled"`)) {
+		t.Fatalf("push: %d %s", response.Code, response.Body)
+	}
+	items, err := repo.ListByVendor(saved.VendorID)
+	events, eventErr := repo.EventsByPayment(saved.ID)
+	if err != nil || eventErr != nil || len(items) != 1 || items[0].Status != definitions.ChargePaid || items[0].PaidCents != 45000 ||
+		!hasEvent(events, definitions.EventPaymentReceived) {
+		t.Fatalf("settled push: items=%+v events=%+v err=%v %v", items, events, err, eventErr)
+	}
+}
+
+func hasEvent(events []domain.Event, kind string) bool {
+	for _, event := range events {
+		if event.Type == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func TestPosterWebhookCreatesOnePaidChargeAndIgnoresAMissingAmount(t *testing.T) {
+	repo := infrastructure.NewMemoryRepository()
+	if err := repo.SavePoster(domain.Poster{
+		VendorID: "vendor-1", PeyID: "01POSTER", Concept: "Mostrador", QRString: "QR", BankAccountID: "bank-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	secret := "whsec_" + base64.StdEncoding.EncodeToString([]byte("test-pey-secret-key"))
+	handler := PeyWebhook(repo, domain.WebhookPolicy{Secret: secret, Required: true}, webhookNow)
+
+	missing := []byte(`{"type":"codi.qr.payment_received","codiQrId":"01POSTER"}`)
+	response := postWebhook(handler, missing, map[string]string{
+		"webhook-id": "wh_poster_empty", "webhook-timestamp": "1790724818",
+		"webhook-signature": signWebhook(secret, "wh_poster_empty", "1790724818", missing),
+	})
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"unmatched"`)) {
+		t.Fatalf("missing amount: %d %s", response.Code, response.Body)
+	}
+	if items, _ := repo.ListByVendor("vendor-1"); len(items) != 0 {
+		t.Fatalf("missing amount created a charge: %+v", items)
+	}
+
+	payload := []byte(`{"type":"codi.qr.payment_received","codiQrId":"01POSTER","amount":12.5}`)
+	headers := map[string]string{
+		"webhook-id": "wh_poster", "webhook-timestamp": "1790724818",
+		"webhook-signature": signWebhook(secret, "wh_poster", "1790724818", payload),
+	}
+	response = postWebhook(handler, payload, headers)
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"settled"`)) {
+		t.Fatalf("poster: %d %s", response.Code, response.Body)
+	}
+	items, err := repo.ListByVendor("vendor-1")
+	if err != nil || len(items) != 1 || items[0].Status != definitions.ChargePaid || items[0].AmountCents != 1250 ||
+		items[0].PaidCents != 1250 || items[0].ClientName != "Cliente general" || items[0].Concept != "Mostrador" {
+		t.Fatalf("poster charge: %+v err=%v", items, err)
+	}
+	events, err := repo.EventsByPayment(items[0].ID)
+	if err != nil || len(events) != 2 {
+		t.Fatalf("poster events: %+v err=%v", events, err)
+	}
+	response = postWebhook(handler, payload, headers)
+	if response.Code != http.StatusOK || !bytes.Contains(response.Body.Bytes(), []byte(`"duplicate"`)) {
+		t.Fatalf("replay: %d %s", response.Code, response.Body)
+	}
+	if again, _ := repo.ListByVendor("vendor-1"); len(again) != 1 {
+		t.Fatalf("replay created another charge: %+v", again)
 	}
 }

@@ -11,17 +11,10 @@ import {
   isValidClabe,
   normalizeClabe,
 } from '../../../shared/business';
+import { codiStatusCopy } from '../../../shared/codi-status';
 import { formatMxPhone } from '../domain/dashboard';
 import { CheckIcon, ShieldCheckIcon } from './DashboardIcons';
 import { PrivacyNoticeModal } from './PrivacyNoticeModal';
-
-const CODI_STATUS_LABELS: Record<string, { label: string; tone: 'is-paid' | 'is-pending' | 'is-overdue' }> = {
-  ACTIVE: { label: 'CoDi® activo', tone: 'is-paid' },
-  PROCESSING: { label: 'Validando en Banxico', tone: 'is-pending' },
-  PENDING: { label: 'Activación pendiente', tone: 'is-pending' },
-  not_registered: { label: 'CLABE por activar', tone: 'is-pending' },
-  ERROR: { label: 'Revisar CLABE', tone: 'is-overdue' },
-};
 
 interface ProfileViewProps {
   readonly profile: DashboardProfileDto;
@@ -118,10 +111,14 @@ export function ProfileView({
   const [retryError, setRetryError] = useState<string | null>(null);
 
   const codiMeta = profile.business.codiStatus
-    ? CODI_STATUS_LABELS[profile.business.codiStatus] ?? { label: profile.business.codiStatus, tone: 'is-pending' as const }
+    ? codiStatusCopy(profile.business.codiStatus)
     : profile.business.clabeLast4
-      ? { label: 'CLABE registrada', tone: 'is-paid' as const }
-      : { label: 'CLABE pendiente', tone: 'is-pending' as const };
+      ? codiStatusCopy('not_registered')
+      : {
+          label: 'CLABE pendiente',
+          tone: 'is-pending' as const,
+          detail: 'Agrega tu CLABE para empezar a cobrar.',
+        };
 
   function openEditor() {
     const nextActivity = initialActivitySelection(profile.business.activity);
@@ -312,8 +309,7 @@ export function ProfileView({
         <p>
           Todos tus cobros CoDi® (QR CoDi® y CoDi® al celular) se depositan directo de banco a banco vía Banxico, con
           0% comisión y sin custodia de fondos.
-          {!profile.business.bankReady &&
-            ' La validación inicial de tu CLABE ante Banxico puede tardar desde unos minutos hasta 5 días hábiles.'}
+          {!profile.business.bankReady && ` ${codiMeta.detail}`}
         </p>
         {profile.business.clabeLast4 && !profile.business.bankReady && onRetryBank && (
           <div className="db-stack">
@@ -352,7 +348,7 @@ export function ProfileView({
       )}
 
       {editing ? (
-        <section className="db-card db-stack" aria-label="Editar perfil del contratista">
+        <section className="db-card db-stack" aria-label="Editar perfil del vendedor">
           <div className="db-section-header">
             <div>
               <h3>Editar perfil y datos fiscales</h3>
@@ -625,7 +621,7 @@ export function ProfileView({
         <ul className="v2-privacy-points">
           <li>Sin custodia de fondos: liquidación directa vía CoDi® y SPEI.</li>
           <li>La interfaz solo muestra los últimos 4 dígitos de tu CLABE bancaria.</li>
-          <li>Derechos ARCO disponibles para contratistas y clientes pagadores.</li>
+          <li>Derechos ARCO disponibles para vendedores y clientes pagadores.</li>
         </ul>
         <div className="db-row-actions">
           <button type="button" className="db-btn-secondary" onClick={() => setPrivacyOpen(true)}>
