@@ -3,12 +3,16 @@ package application
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"contractors-platform/backend/internal/modules/groups/definitions"
 	"contractors-platform/backend/internal/modules/groups/domain"
 	"contractors-platform/backend/internal/modules/groups/infrastructure"
+	"contractors-platform/backend/internal/platform/database"
 )
 
 func TestRunCreatesOneChargePerActiveMemberAndAdvances(t *testing.T) {
@@ -212,6 +216,103 @@ func TestTickRunsADueScheduleOnce(t *testing.T) {
 	if err != nil || ran != 0 || failed != 0 || len(charger.charges) != 1 {
 		t.Fatalf("second tick: ran=%d failed=%d charges=%d err=%v", ran, failed, len(charger.charges), err)
 	}
+}
+
+func TestConcurrentRunChargesEachClientOnceAndReleasesOnFailure(t *testing.T) {
+	db, err := database.OpenSQLite(filepath.Join(t.TempDir(), "groups.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	sqlite, err := infrastructure.NewSQLiteRepository(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, repository := range map[string]domain.Repository{"memory": infrastructure.NewMemoryRepository(), "sqlite": sqlite} {
+		t.Run(name+" concurrent single charge", func(t *testing.T) {
+			members := &fakeMembers{people: map[string]domain.Member{"ana": {ID: "ana", Name: "Ana"}}}
+			charger := &blockingCharger{started: make(chan struct{}), release: make(chan struct{})}
+			service := NewService(repository, members, charger, func() time.Time {
+				return time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC)
+			}, false)
+			schedule, fields, err := service.CreateSchedule("vendor", domain.ScheduleInput{
+				Title: "Mensual Ana", TargetType: definitions.TargetClient, TargetID: "ana",
+				Concept: "Iguala", UnitAmountCents: 15000, Frequency: definitions.FrequencyMonthly,
+				NextRunDate: "2026-12-15", RunTime: "09:00", Channel: definitions.ChannelCodiPush,
+			})
+			if err != nil || len(fields) > 0 {
+				t.Fatalf("create: %v %v", err, fields)
+			}
+
+			var firstView domain.ScheduleView
+			var firstErr error
+			var wg sync.WaitGroup
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				firstView, _, firstErr = service.Run(context.Background(), "vendor", schedule.ID)
+			}()
+
+			<-charger.started
+			secondView, secondFields, secondErr := service.Run(context.Background(), "vendor", schedule.ID)
+			if secondErr != nil || len(secondFields) > 0 {
+				t.Fatalf("concurrent run err: %v %v", secondErr, secondFields)
+			}
+			if secondView.NextRunDate != "2026-12-15" {
+				t.Fatalf("in-flight concurrent run must not advance nextRunDate: got %q", secondView.NextRunDate)
+			}
+			close(charger.release)
+			wg.Wait()
+
+			if firstErr != nil {
+				t.Fatalf("first run err: %v", firstErr)
+			}
+			if firstView.NextRunDate != "2027-01-15" {
+				t.Fatalf("first run should advance nextRunDate: got %q", firstView.NextRunDate)
+			}
+			if got := charger.calls.Load(); got != 1 {
+				t.Fatalf("expected exactly 1 charge call, got %d", got)
+			}
+		})
+
+		t.Run(name+" failed claim is released for retry", func(t *testing.T) {
+			members := &fakeMembers{people: map[string]domain.Member{"luis": {ID: "luis", Name: "Luis"}}}
+			charger := &fakeCharger{failClient: "luis", failsLeft: 1}
+			service := NewService(repository, members, charger, func() time.Time {
+				return time.Date(2026, 12, 15, 15, 0, 0, 0, time.UTC)
+			}, false)
+			schedule, fields, err := service.CreateSchedule("vendor", domain.ScheduleInput{
+				Title: "Semanal Luis", TargetType: definitions.TargetClient, TargetID: "luis",
+				Concept: "Mantenimiento", UnitAmountCents: 20000, Frequency: definitions.FrequencyWeekly,
+				NextRunDate: "2026-12-15", RunTime: "09:00", Channel: definitions.ChannelCodiQR,
+			})
+			if err != nil || len(fields) > 0 {
+				t.Fatalf("create: %v %v", err, fields)
+			}
+			if _, _, err := service.Run(context.Background(), "vendor", schedule.ID); !errors.Is(err, domain.ErrCollector) {
+				t.Fatalf("expected collector error on first try, got %v", err)
+			}
+			view, fields, err := service.Run(context.Background(), "vendor", schedule.ID)
+			if err != nil || len(fields) > 0 || len(charger.charges) != 1 || view.NextRunDate != "2026-12-22" {
+				t.Fatalf("retry after release failed: view=%+v fields=%v err=%v charges=%d", view, fields, err, len(charger.charges))
+			}
+		})
+	}
+}
+
+type blockingCharger struct {
+	started chan struct{}
+	release chan struct{}
+	once    sync.Once
+	calls   atomic.Int32
+}
+
+func (charger *blockingCharger) Create(_ context.Context, charge domain.Charge) (string, map[string]string, error) {
+	charger.calls.Add(1)
+	charger.once.Do(func() { close(charger.started) })
+	<-charger.release
+	return "pay-" + charge.ClientID, nil, nil
 }
 
 type fakeMembers struct {

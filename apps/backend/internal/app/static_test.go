@@ -82,4 +82,35 @@ func TestWrapStaticRoutesAPIAndSPA(t *testing.T) {
 			t.Fatalf("expected 405, got %d", rec.Code)
 		}
 	})
+
+	t.Run("internal schedule tick reaches API through static wrapper", func(t *testing.T) {
+		apiWithSecret, err := NewWith(Dependencies{ScheduleTickSecret: "cron-secret"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wrapped := WrapStaticFS(apiWithSecret, fsys)
+
+		unauth := httptest.NewRecorder()
+		wrapped.ServeHTTP(unauth, httptest.NewRequest(http.MethodPost, "/internal/schedules/tick", nil))
+		if unauth.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 without bearer token, got %d %s", unauth.Code, unauth.Body.String())
+		}
+
+		req := httptest.NewRequest(http.MethodPost, "/internal/schedules/tick", nil)
+		req.Header.Set("Authorization", "Bearer cron-secret")
+		okRec := httptest.NewRecorder()
+		wrapped.ServeHTTP(okRec, req)
+		if okRec.Code != http.StatusOK || !strings.Contains(okRec.Body.String(), `"ran":0`) {
+			t.Fatalf("expected 200 JSON from tick, got %d %s", okRec.Code, okRec.Body.String())
+		}
+		if got := okRec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Fatalf("expected no-store on /internal/schedules/tick, got %q", got)
+		}
+
+		missing := httptest.NewRecorder()
+		wrapped.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/internal/does-not-exist", nil))
+		if missing.Code != http.StatusNotFound || strings.Contains(missing.Body.String(), `<div id="root">`) {
+			t.Fatalf("expected 404 for unknown internal route, got %d %s", missing.Code, missing.Body.String())
+		}
+	})
 }

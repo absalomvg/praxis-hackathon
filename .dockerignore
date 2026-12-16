@@ -7,3 +7,5 @@
 docs
 coverage
 .env*
+data
+*.db

@@ -138,6 +138,18 @@ type Charger interface {
 	Create(ctx context.Context, charge Charge) (string, map[string]string, error)
 }
 
+// RunClaim indica el resultado atómico de reservar el cobro programado de un cliente en una fecha.
+type RunClaim int
+
+const (
+	// ClaimAcquired significa que esta ejecución reservó el turno y debe crear el cobro.
+	ClaimAcquired RunClaim = iota
+	// ClaimInFlight significa que otra ejecución concurrente ya reservó el turno y aún no termina.
+	ClaimInFlight
+	// ClaimDone significa que el cliente ya tiene un cobro completado para esa fecha.
+	ClaimDone
+)
+
 // Repository guarda grupos y cobros programados de un vendedor.
 type Repository interface {
 	ListGroups(vendorID string) ([]Group, error)
@@ -151,10 +163,12 @@ type Repository interface {
 	UpdateSchedule(schedule Schedule) (Schedule, error)
 	DeleteSchedule(vendorID, scheduleID string) error
 	RemoveForVendor(vendorID string) error
-	// ClaimRun reserva la ejecución de un cliente en una fecha. done es true cuando ese cliente ya tiene cobro.
-	ClaimRun(scheduleID, runDate, vendorID, clientID string) (done bool, err error)
+	// ClaimRun reserva de forma atómica la ejecución de un cliente en una fecha.
+	ClaimRun(scheduleID, runDate, vendorID, clientID string) (RunClaim, error)
 	// CompleteRun guarda el cobro creado para que un reintento no lo vuelva a pedir.
 	CompleteRun(scheduleID, runDate, clientID, chargeID string) error
+	// ReleaseRun libera una reserva sin cobro completado cuando falló la creación, permitiendo reintentos.
+	ReleaseRun(scheduleID, runDate, clientID string) error
 	// ListActiveSchedules devuelve las plantillas activas de todos los negocios.
 	ListActiveSchedules() ([]Schedule, error)
 }

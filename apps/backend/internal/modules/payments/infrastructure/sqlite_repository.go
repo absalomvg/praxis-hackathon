@@ -504,7 +504,7 @@ func (repository *SQLiteRepository) EventsByPayment(paymentID string) ([]domain.
 	return scanEvents(rows)
 }
 
-// DeleteByVendor borra cobros, intentos y bitácora del vendedor. pey_webhooks se conserva.
+// DeleteByVendor borra cobros, intentos, carteles QR y bitácora del vendedor. pey_webhooks se conserva.
 func (repository *SQLiteRepository) DeleteByVendor(vendorID string) error {
 	if vendorID == "" {
 		return nil
@@ -521,6 +521,9 @@ func (repository *SQLiteRepository) DeleteByVendor(vendorID string) error {
 		return err
 	}
 	if _, err := transaction.Exec(`DELETE FROM payments WHERE vendor_id = ?`, vendorID); err != nil {
+		return err
+	}
+	if _, err := transaction.Exec(`DELETE FROM poster_qrs WHERE vendor_id = ?`, vendorID); err != nil {
 		return err
 	}
 	return transaction.Commit()

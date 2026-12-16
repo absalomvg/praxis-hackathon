@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// WrapStatic serves compiled SPA assets from dir on non-/api routes, falling back to
-// index.html for client-side routes. Requests to /api and /api/* always go to api.
+// WrapStatic serves compiled SPA assets from dir on non-backend routes, falling back to
+// index.html for client-side routes. Requests to /api, /api/*, /internal and /internal/* always go to api.
 func WrapStatic(api http.Handler, dir string) http.Handler {
 	if strings.TrimSpace(dir) == "" {
 		return api
@@ -23,7 +23,7 @@ func WrapStatic(api http.Handler, dir string) http.Handler {
 func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 	fileServer := http.FileServerFS(fsys)
 	return WrapSecurity(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		if request.URL.Path == "/api" || strings.HasPrefix(request.URL.Path, "/api/") {
+		if isBackendRoute(request.URL.Path) {
 			api.ServeHTTP(writer, request)
 			return
 		}
@@ -65,6 +65,10 @@ func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 		writer.Header().Set("Cache-Control", "no-cache")
 		http.ServeContent(writer, request, "index.html", time.Time{}, bytes.NewReader(indexBytes))
 	}))
+}
+
+func isBackendRoute(p string) bool {
+	return p == "/api" || strings.HasPrefix(p, "/api/") || p == "/internal" || strings.HasPrefix(p, "/internal/")
 }
 
 func isMissingStaticAsset(cleaned string) bool {

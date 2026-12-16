@@ -214,18 +214,32 @@ func (repository *SQLiteRepository) DeleteSchedule(vendorID, scheduleID string) 
 	return transaction.Commit()
 }
 
-func (repository *SQLiteRepository) ClaimRun(scheduleID, runDate, vendorID, clientID string) (bool, error) {
-	if _, err := repository.db.Exec(`INSERT OR IGNORE INTO schedule_runs (schedule_id, run_date, client_id, vendor_id, charge_id)
-		VALUES (?, ?, ?, ?, '')`, scheduleID, runDate, clientID, vendorID); err != nil {
-		return false, err
+func (repository *SQLiteRepository) ClaimRun(scheduleID, runDate, vendorID, clientID string) (domain.RunClaim, error) {
+	result, err := repository.db.Exec(`INSERT OR IGNORE INTO schedule_runs (schedule_id, run_date, client_id, vendor_id, charge_id)
+		VALUES (?, ?, ?, ?, '')`, scheduleID, runDate, clientID, vendorID)
+	if err != nil {
+		return domain.ClaimInFlight, err
+	}
+	inserted, err := result.RowsAffected()
+	if err != nil {
+		return domain.ClaimInFlight, err
+	}
+	if inserted > 0 {
+		return domain.ClaimAcquired, nil
 	}
 	var chargeID string
-	err := repository.db.QueryRow(`SELECT charge_id FROM schedule_runs WHERE schedule_id = ? AND run_date = ? AND client_id = ?`,
+	err = repository.db.QueryRow(`SELECT charge_id FROM schedule_runs WHERE schedule_id = ? AND run_date = ? AND client_id = ?`,
 		scheduleID, runDate, clientID).Scan(&chargeID)
-	if err != nil {
-		return false, err
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ClaimInFlight, nil
 	}
-	return chargeID != "", nil
+	if err != nil {
+		return domain.ClaimInFlight, err
+	}
+	if chargeID != "" {
+		return domain.ClaimDone, nil
+	}
+	return domain.ClaimInFlight, nil
 }
 
 func (repository *SQLiteRepository) CompleteRun(scheduleID, runDate, clientID, chargeID string) error {
@@ -238,6 +252,12 @@ func (repository *SQLiteRepository) CompleteRun(scheduleID, runDate, clientID, c
 		return err
 	}
 	return affected(result, domain.ErrScheduleNotFound)
+}
+
+func (repository *SQLiteRepository) ReleaseRun(scheduleID, runDate, clientID string) error {
+	_, err := repository.db.Exec(`DELETE FROM schedule_runs WHERE schedule_id = ? AND run_date = ? AND client_id = ? AND charge_id = ''`,
+		scheduleID, runDate, clientID)
+	return err
 }
 
 func (repository *SQLiteRepository) ListActiveSchedules() ([]domain.Schedule, error) {

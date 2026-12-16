@@ -23,7 +23,7 @@ func WrapSecurity(next http.Handler) http.Handler {
 		if request.TLS != nil || strings.EqualFold(request.Header.Get("X-Forwarded-Proto"), "https") {
 			headers.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 		}
-		if strings.HasPrefix(request.URL.Path, "/api/") &&
+		if (strings.HasPrefix(request.URL.Path, "/api/") || strings.HasPrefix(request.URL.Path, "/internal/")) &&
 			request.URL.Path != "/api/health" &&
 			!strings.HasSuffix(request.URL.Path, "/dashboard/events") {
 			headers.Set("Cache-Control", "no-store")
@@ -55,7 +55,7 @@ func isCrossOriginMutation(request *http.Request) bool {
 	default:
 		return false
 	}
-	if request.URL.Path == "/api/webhooks/pey" {
+	if request.URL.Path == "/api/webhooks/pey" || request.URL.Path == "/internal/schedules/tick" {
 		return false
 	}
 	// Modern browsers send Sec-Fetch-Site (unforgeable by JS). Trust same-origin/none

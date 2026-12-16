@@ -287,7 +287,7 @@ func (repository *MemoryRepository) EventsByVendor(vendorID string, after domain
 	return page, nil
 }
 
-// DeleteByVendor borra cobros, intentos y bitácora del vendedor. pey_webhooks se conserva.
+// DeleteByVendor borra cobros, intentos, carteles QR y bitácora del vendedor. pey_webhooks se conserva.
 func (repository *MemoryRepository) DeleteByVendor(vendorID string) error {
 	if vendorID == "" {
 		return nil
@@ -316,6 +316,11 @@ func (repository *MemoryRepository) DeleteByVendor(vendorID string) error {
 		}
 	}
 	repository.events = keptEvents
+	for peyID, poster := range repository.posters {
+		if poster.VendorID == vendorID {
+			delete(repository.posters, peyID)
+		}
+	}
 	return nil
 }
 

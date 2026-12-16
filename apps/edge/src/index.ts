@@ -4,13 +4,14 @@ const FORWARDED_ENV_KEYS = [
   'PEY_API_KEY',
   'PEY_API_URL',
   'PEY_WEBHOOK_SECRET',
+  'PEY_ALLOW_PAYMENT_LINKS',
+  'SCHEDULE_TICK_SECRET',
   'PAYMENT_SUCCESS_URL',
   'PAYMENT_BACK_URL',
   'AUTH_MODE',
   'AUTH_REQUIRE_EMAIL_VERIFICATION',
   'AUTH_LOCKOUT',
   'AUTH_PIN_RESET_REQUIRES_CODE',
-  'AUTH_DEMO_ACCOUNT',
   'AUTH_EXPOSE_CODES',
   'SMTP_HOST',
   'SMTP_PORT',
@@ -50,7 +51,7 @@ export class Backend extends Container<Env> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const { pathname } = new URL(request.url);
-    if (pathname === '/api' || pathname.startsWith('/api/')) {
+    if (pathname === '/api' || pathname.startsWith('/api/') || pathname === '/internal' || pathname.startsWith('/internal/')) {
       // Route requests to the same container while the repository is in memory.
       return getContainer(env.BACKEND).fetch(request);
     }

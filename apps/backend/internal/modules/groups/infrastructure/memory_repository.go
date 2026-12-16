@@ -180,18 +180,19 @@ func (repository *MemoryRepository) RemoveForVendor(vendorID string) error {
 	return nil
 }
 
-func (repository *MemoryRepository) ClaimRun(scheduleID, runDate, vendorID, clientID string) (bool, error) {
+func (repository *MemoryRepository) ClaimRun(scheduleID, runDate, vendorID, clientID string) (domain.RunClaim, error) {
 	repository.mutex.Lock()
 	defer repository.mutex.Unlock()
 	key := runKey{scheduleID: scheduleID, runDate: runDate, clientID: clientID}
 	run, found := repository.runs[key]
-	if found && run.chargeID != "" {
-		return true, nil
+	if found {
+		if run.chargeID != "" {
+			return domain.ClaimDone, nil
+		}
+		return domain.ClaimInFlight, nil
 	}
-	if !found {
-		repository.runs[key] = scheduleRun{vendorID: vendorID}
-	}
-	return false, nil
+	repository.runs[key] = scheduleRun{vendorID: vendorID}
+	return domain.ClaimAcquired, nil
 }
 
 func (repository *MemoryRepository) CompleteRun(scheduleID, runDate, clientID, chargeID string) error {
@@ -210,6 +211,16 @@ func (repository *MemoryRepository) CompleteRun(scheduleID, runDate, clientID, c
 	}
 	run.chargeID = chargeID
 	repository.runs[key] = run
+	return nil
+}
+
+func (repository *MemoryRepository) ReleaseRun(scheduleID, runDate, clientID string) error {
+	repository.mutex.Lock()
+	defer repository.mutex.Unlock()
+	key := runKey{scheduleID: scheduleID, runDate: runDate, clientID: clientID}
+	if run, found := repository.runs[key]; found && run.chargeID == "" {
+		delete(repository.runs, key)
+	}
 	return nil
 }
 

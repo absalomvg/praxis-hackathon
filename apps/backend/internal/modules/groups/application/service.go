@@ -232,12 +232,17 @@ func (service *Service) Run(ctx context.Context, vendorID, scheduleID string) (d
 	due := service.today()
 	method := domain.ChargeMethod(schedule.Channel)
 	runDate := schedule.NextRunDate
+	inFlight := false
 	for _, clientID := range clientIDs {
-		done, err := service.repository.ClaimRun(schedule.ID, runDate, vendorID, clientID)
+		claim, err := service.repository.ClaimRun(schedule.ID, runDate, vendorID, clientID)
 		if err != nil {
 			return domain.ScheduleView{}, nil, err
 		}
-		if done {
+		if claim == domain.ClaimDone {
+			continue
+		}
+		if claim == domain.ClaimInFlight {
+			inFlight = true
 			continue
 		}
 		chargeID, fields, err := service.charger.Create(ctx, domain.Charge{
@@ -245,14 +250,24 @@ func (service *Service) Run(ctx context.Context, vendorID, scheduleID string) (d
 			AmountCents: schedule.UnitAmountCents, DueDate: due, Method: method,
 		})
 		if len(fields) > 0 || err != nil {
+			if releaseErr := service.repository.ReleaseRun(schedule.ID, runDate, clientID); releaseErr != nil {
+				log.Printf("groups: release claim %s/%s: %v", schedule.ID, clientID, releaseErr)
+			}
 			return domain.ScheduleView{}, fields, err
 		}
 		if chargeID == "" {
+			if releaseErr := service.repository.ReleaseRun(schedule.ID, runDate, clientID); releaseErr != nil {
+				log.Printf("groups: release claim %s/%s: %v", schedule.ID, clientID, releaseErr)
+			}
 			return domain.ScheduleView{}, nil, domain.ErrCollector
 		}
 		if err := service.repository.CompleteRun(schedule.ID, runDate, clientID, chargeID); err != nil {
 			return domain.ScheduleView{}, nil, err
 		}
+	}
+	if inFlight {
+		view, err := service.present(vendorID, schedule)
+		return view, nil, err
 	}
 	now := service.now().UTC().Format(time.RFC3339Nano)
 	schedule.LastRunAt = now

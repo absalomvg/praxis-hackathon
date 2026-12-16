@@ -72,6 +72,11 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 		t.Fatalf("archive: %d %s", archived.Code, archived.Body)
 	}
 	storeCharge(t, paymentsRepo, "pay-gone", vendor.ID)
+	if err := paymentsRepo.SavePoster(paymentsdomain.Poster{
+		VendorID: vendor.ID, PeyID: "poster-gone", Concept: "Mostrador", QRString: "QR", BankAccountID: "bank-1",
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if already, err := paymentsRepo.RecordWebhook("hook-gone"); err != nil || already {
 		t.Fatalf("webhook: already=%v err=%v", already, err)
 	}
@@ -89,6 +94,11 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	}
 	_ = json.Unmarshal(otherCreated.Body.Bytes(), &other)
 	storeCharge(t, paymentsRepo, "pay-kept", other.ID)
+	if err := paymentsRepo.SavePoster(paymentsdomain.Poster{
+		VendorID: other.ID, PeyID: "poster-kept", Concept: "Caja", QRString: "QR2", BankAccountID: "bank-2",
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if anon := doJSON(handler, http.MethodDelete, "/api/auth/account", nil, nil); anon.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous delete: %d %s", anon.Code, anon.Body)
@@ -130,6 +140,9 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	if charges, err := paymentsRepo.ListByVendor(vendor.ID); err != nil || len(charges) != 0 {
 		t.Fatalf("charges survived: %v %+v", err, charges)
 	}
+	if _, found, err := paymentsRepo.FindPoster("poster-gone"); err != nil || found {
+		t.Fatalf("poster survived: found=%v err=%v", found, err)
+	}
 	if events, err := paymentsRepo.EventsByVendor(vendor.ID, paymentsdomain.EventCursor{}, 20); err != nil || len(events) != 0 {
 		t.Fatalf("events survived: %v %+v", err, events)
 	}
@@ -145,6 +158,9 @@ func TestDeleteAccountErasesOnlyThatContractor(t *testing.T) {
 	}
 	if charges, err := paymentsRepo.ListByVendor(other.ID); err != nil || len(charges) != 1 {
 		t.Fatalf("other charges: %v %+v", err, charges)
+	}
+	if _, found, err := paymentsRepo.FindPoster("poster-kept"); err != nil || !found {
+		t.Fatalf("other poster deleted: found=%v err=%v", found, err)
 	}
 	if profile := doJSON(handler, http.MethodGet, "/api/onboarding/"+other.ID, nil, otherCookie); profile.Code != http.StatusOK {
 		t.Fatalf("other profile: %d %s", profile.Code, profile.Body)
