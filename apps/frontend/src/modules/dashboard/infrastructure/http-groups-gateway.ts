@@ -7,6 +7,7 @@ import type {
 } from '@platform/contracts';
 import { DashboardApiError, type GroupsGateway, type SchedulesGateway } from '../application/dashboard-gateway';
 import type { ClientGroup, ClientGroupInput, ScheduledCharge, ScheduledChargeInput } from '../domain/dashboard';
+import { apiFetch } from '../../../shared/api-client';
 
 function collection(contractorId: string, resource: 'groups' | 'schedules'): string {
   return `/api/contractors/${encodeURIComponent(contractorId)}/${resource}`;
@@ -105,7 +106,7 @@ function scheduleBody(input: ScheduledChargeInput): ScheduledChargeWriteDto {
 }
 
 async function sendJSON(url: string, method: string, body: unknown): Promise<Response> {
-  return fetch(url, {
+  return apiFetch(url, {
     method,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -115,7 +116,7 @@ async function sendJSON(url: string, method: string, body: unknown): Promise<Res
 /** Groups live in the groups module. Charging a group still calls POST /api/payments. */
 export const httpGroupsGateway: GroupsGateway = {
   async list(contractorId, signal) {
-    const response = await fetch(collection(contractorId, 'groups'), { headers: { Accept: 'application/json' }, signal });
+    const response = await apiFetch(collection(contractorId, 'groups'), { headers: { Accept: 'application/json' }, signal });
     return readGroups(response);
   },
   async create(contractorId, input) {
@@ -125,7 +126,7 @@ export const httpGroupsGateway: GroupsGateway = {
     return readGroup(await sendJSON(`${collection(contractorId, 'groups')}/${encodeURIComponent(groupId)}`, 'PATCH', groupBody(input)));
   },
   async remove(contractorId, groupId) {
-    const response = await fetch(`${collection(contractorId, 'groups')}/${encodeURIComponent(groupId)}`, {
+    const response = await apiFetch(`${collection(contractorId, 'groups')}/${encodeURIComponent(groupId)}`, {
       method: 'DELETE',
       headers: { Accept: 'application/json' },
     });
@@ -137,7 +138,7 @@ export const httpGroupsGateway: GroupsGateway = {
 /** A schedule record is born here. POST .../run creates the charges in payments. */
 export const httpSchedulesGateway: SchedulesGateway = {
   async list(contractorId, signal) {
-    const response = await fetch(collection(contractorId, 'schedules'), { headers: { Accept: 'application/json' }, signal });
+    const response = await apiFetch(collection(contractorId, 'schedules'), { headers: { Accept: 'application/json' }, signal });
     return readSchedules(response);
   },
   async create(contractorId, input) {
@@ -158,7 +159,7 @@ export const httpSchedulesGateway: SchedulesGateway = {
     return postSchedule(contractorId, scheduleId, 'run');
   },
   async remove(contractorId, scheduleId) {
-    const response = await fetch(`${collection(contractorId, 'schedules')}/${encodeURIComponent(scheduleId)}`, {
+    const response = await apiFetch(`${collection(contractorId, 'schedules')}/${encodeURIComponent(scheduleId)}`, {
       method: 'DELETE',
       headers: { Accept: 'application/json' },
     });
@@ -168,7 +169,7 @@ export const httpSchedulesGateway: SchedulesGateway = {
 };
 
 async function postSchedule(contractorId: string, scheduleId: string, action: 'pause' | 'resume' | 'run'): Promise<ScheduledCharge> {
-  const response = await fetch(`${collection(contractorId, 'schedules')}/${encodeURIComponent(scheduleId)}/${action}`, {
+  const response = await apiFetch(`${collection(contractorId, 'schedules')}/${encodeURIComponent(scheduleId)}/${action}`, {
     method: 'POST',
     headers: { Accept: 'application/json' },
   });

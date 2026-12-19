@@ -22,7 +22,7 @@ func NewGuard(sessions *application.Sessions, policy domain.Policy) *Guard {
 }
 
 func (g *Guard) authenticate(writer http.ResponseWriter, request *http.Request) (domain.Account, bool) {
-	token := readSessionCookie(request)
+	token := readSessionToken(request)
 	account, found, err := g.sessions.Current(token)
 	if err != nil {
 		log.Printf("accounts guard: session lookup failed on %s %s: %v", request.Method, request.URL.Path, err)

@@ -31,7 +31,16 @@ type accountDTO struct {
 }
 
 type sessionResponse struct {
-	Account accountDTO `json:"account"`
+	Account      accountDTO `json:"account"`
+	SessionToken string     `json:"sessionToken,omitempty"`
+}
+
+func buildSessionResponse(request *http.Request, account domain.Account, token string) sessionResponse {
+	resp := sessionResponse{Account: toAccountDTO(account)}
+	if wantsBearerToken(request) && token != "" {
+		resp.SessionToken = token
+	}
+	return resp
 }
 
 type demoAccountInfo struct {
@@ -160,7 +169,7 @@ func (h *Handler) SignUp(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	setSessionCookie(writer, request, token)
-	writeJSON(writer, http.StatusCreated, sessionResponse{Account: toAccountDTO(account)})
+	writeJSON(writer, http.StatusCreated, buildSessionResponse(request, account, token))
 }
 
 func (h *Handler) LogIn(writer http.ResponseWriter, request *http.Request) {
@@ -199,7 +208,7 @@ func (h *Handler) LogIn(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 	setSessionCookie(writer, request, token)
-	writeJSON(writer, http.StatusOK, sessionResponse{Account: toAccountDTO(account)})
+	writeJSON(writer, http.StatusOK, buildSessionResponse(request, account, token))
 }
 
 func (h *Handler) DeleteAccount(writer http.ResponseWriter, request *http.Request) {
@@ -232,7 +241,7 @@ func (h *Handler) DeleteAccount(writer http.ResponseWriter, request *http.Reques
 }
 
 func (h *Handler) LogOut(writer http.ResponseWriter, request *http.Request) {
-	if token := readSessionCookie(request); token != "" {
+	if token := readSessionToken(request); token != "" {
 		if err := h.sessions.Close(token); err != nil {
 			writeJSON(writer, http.StatusInternalServerError, errorResponse{Message: definitions.MessageServerFailure})
 			return
@@ -371,7 +380,7 @@ func (h *Handler) ConfirmPINRecovery(writer http.ResponseWriter, request *http.R
 		return
 	}
 	setSessionCookie(writer, request, token)
-	writeJSON(writer, http.StatusOK, sessionResponse{Account: toAccountDTO(account)})
+	writeJSON(writer, http.StatusOK, buildSessionResponse(request, account, token))
 }
 
 // SessionOnly exposes the unverified-session wrapper for email verification routes.

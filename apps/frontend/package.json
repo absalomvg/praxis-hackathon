@@ -6,16 +6,27 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:mobile": "VITE_API_BASE_URL=${VITE_API_BASE_URL:-https://praxis-hackathon-737416683235.us-central1.run.app} npm run build",
+    "cap:sync": "cap sync",
+    "mobile:android": "npm run build:mobile && npx cap sync android",
+    "mobile:ios": "npm run build:mobile && npx cap sync ios",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/preferences": "^8.0.1",
+    "@capacitor/status-bar": "^8.0.4",
     "@platform/contracts": "0.1.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/cli": "^8.7.1",
+    "@capacitor/ios": "^8.7.1",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

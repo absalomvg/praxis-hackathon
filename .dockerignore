@@ -9,3 +9,7 @@ coverage
 .env*
 data
 *.db
+apps/frontend/android
+apps/frontend/ios
+**/*.apk
+**/*.aab

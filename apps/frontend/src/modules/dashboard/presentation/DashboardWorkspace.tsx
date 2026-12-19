@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { isNativeApp, subscribeDashboardEvents } from '../../../shared/api-client';
 import type {
   ActivityItemDto,
   DashboardActivityDto,
@@ -374,32 +375,23 @@ export function DashboardWorkspace({
         });
       }, 15000);
     }
-    if (typeof EventSource === 'undefined') {
-      startFallback();
-      return () => {
-        stopped = true;
-        window.clearInterval(fallback);
-      };
-    }
-    const source = new EventSource(`/api/contractors/${encodeURIComponent(contractorId)}/dashboard/events`);
-    function onActivity(message: Event) {
-      let item: ActivityItemDto;
-      try {
-        item = JSON.parse(String((message as MessageEvent).data)) as ActivityItemDto;
-      } catch {
-        return;
-      }
-      if (item.type !== 'payment_received') return;
-      showPayment(item);
-      reload();
-    }
-    source.addEventListener('dashboard.activity', onActivity);
-    source.onerror = () => {
-      if (source.readyState === EventSource.CLOSED) startFallback();
-    };
+    const unsubscribe = subscribeDashboardEvents(contractorId, {
+      onActivity(data) {
+        let item: ActivityItemDto;
+        try {
+          item = JSON.parse(data) as ActivityItemDto;
+        } catch {
+          return;
+        }
+        if (item.type !== 'payment_received') return;
+        showPayment(item);
+        reload();
+      },
+      onFallback: startFallback,
+    });
     return () => {
       stopped = true;
-      source.close();
+      unsubscribe();
       window.clearInterval(fallback);
     };
   }, [contractorId, gateway, notify, reload]);
@@ -452,12 +444,14 @@ export function DashboardWorkspace({
   }
 
   async function handleSendReminder(charge: DashboardChargeDto) {
-    const popup = window.open('about:blank', '_blank');
+    const popup = isNativeApp() ? null : window.open('about:blank', '_blank');
     setBusy(true);
     setModalErrors({});
     try {
       const reminder = await payments.sendReminder(contractorId, charge.chargeId);
-      if (popup) {
+      if (isNativeApp()) {
+        window.open(reminder.whatsappUrl, '_blank', 'noopener,noreferrer');
+      } else if (popup) {
         popup.opener = null;
         popup.location.href = reminder.whatsappUrl;
       }

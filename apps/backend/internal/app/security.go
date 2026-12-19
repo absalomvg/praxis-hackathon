@@ -29,6 +29,21 @@ func WrapSecurity(next http.Handler) http.Handler {
 			headers.Set("Cache-Control", "no-store")
 		}
 
+		if strings.HasPrefix(request.URL.Path, "/api/") {
+			if origin := strings.TrimSpace(request.Header.Get("Origin")); isAllowedMobileOrigin(origin) {
+				headers.Add("Vary", "Origin")
+				headers.Set("Access-Control-Allow-Origin", origin)
+				headers.Set("Access-Control-Allow-Methods", "GET, POST, PATCH, PUT, DELETE, OPTIONS")
+				headers.Set("Access-Control-Allow-Headers", "Accept, Authorization, Content-Type, Last-Event-ID, X-Auth-Mode")
+				headers.Set("Access-Control-Expose-Headers", "Retry-After")
+				headers.Set("Access-Control-Max-Age", "600")
+				if request.Method == http.MethodOptions {
+					writer.WriteHeader(http.StatusNoContent)
+					return
+				}
+			}
+		}
+
 		if isCrossOriginMutation(request) {
 			headers.Set("Content-Type", "application/json; charset=utf-8")
 			writer.WriteHeader(http.StatusForbidden)
@@ -58,6 +73,11 @@ func isCrossOriginMutation(request *http.Request) bool {
 	if request.URL.Path == "/api/webhooks/pey" || request.URL.Path == "/internal/schedules/tick" {
 		return false
 	}
+	if strings.HasPrefix(request.URL.Path, "/api/") &&
+		isAllowedMobileOrigin(request.Header.Get("Origin")) &&
+		hasBearerIntent(request) {
+		return false
+	}
 	// Modern browsers send Sec-Fetch-Site (unforgeable by JS). Trust same-origin/none
 	// even behind reverse proxies or Vite dev proxy where Host may be rewritten.
 	if fetchSite := strings.ToLower(strings.TrimSpace(request.Header.Get("Sec-Fetch-Site"))); fetchSite != "" {
@@ -83,4 +103,21 @@ func isCrossOriginMutation(request *http.Request) bool {
 func firstForwardedHost(header string) string {
 	first, _, _ := strings.Cut(header, ",")
 	return strings.TrimSpace(first)
+}
+
+func isAllowedMobileOrigin(origin string) bool {
+	switch strings.ToLower(strings.TrimSpace(origin)) {
+	case "capacitor://localhost", "ionic://localhost", "https://localhost", "http://localhost":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasBearerIntent(request *http.Request) bool {
+	if strings.EqualFold(strings.TrimSpace(request.Header.Get("X-Auth-Mode")), "bearer") {
+		return true
+	}
+	auth := strings.TrimSpace(request.Header.Get("Authorization"))
+	return len(auth) >= 7 && strings.EqualFold(auth[:7], "bearer ") && strings.TrimSpace(auth[7:]) != ""
 }

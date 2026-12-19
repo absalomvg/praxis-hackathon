@@ -222,6 +222,7 @@ export interface AccountDto {
 
 export interface SessionResponse {
   account: AccountDto;
+  sessionToken?: string;
 }
 
 export interface DemoAccountInfoDto {

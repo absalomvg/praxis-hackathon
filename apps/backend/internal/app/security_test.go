@@ -110,4 +110,70 @@ func TestWrapSecuritySetsHeadersAndBlocksCrossOriginCSRF(t *testing.T) {
 			t.Fatalf("expected 500 JSON on panic, got %d %s", rec.Code, rec.Body.String())
 		}
 	})
+
+	t.Run("allows Capacitor CORS preflight without credentials", func(t *testing.T) {
+		for _, origin := range []string{"https://localhost", "capacitor://localhost"} {
+			req := httptest.NewRequest(http.MethodOptions, "https://praxis.mx/api/auth/login", nil)
+			req.Header.Set("Origin", origin)
+			req.Header.Set("Access-Control-Request-Method", "POST")
+			req.Header.Set("Access-Control-Request-Headers", "content-type,x-auth-mode")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusNoContent {
+				t.Fatalf("expected 204 preflight for %s, got %d", origin, rec.Code)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Origin"); got != origin {
+				t.Fatalf("expected ACAO %s, got %q", origin, got)
+			}
+			if got := rec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+				t.Fatalf("expected empty ACAC for %s, got %q", origin, got)
+			}
+			if !strings.Contains(rec.Header().Get("Access-Control-Allow-Headers"), "X-Auth-Mode") {
+				t.Fatalf("expected X-Auth-Mode in ACAH, got %q", rec.Header().Get("Access-Control-Allow-Headers"))
+			}
+			if !strings.Contains(rec.Header().Get("Vary"), "Origin") {
+				t.Fatalf("expected Vary: Origin for %s", origin)
+			}
+		}
+	})
+
+	t.Run("enforces bearer intent for Capacitor cross-origin mutations", func(t *testing.T) {
+		allowed := httptest.NewRequest(http.MethodPost, "https://praxis.mx/api/auth/login", nil)
+		allowed.Host = "praxis.mx"
+		allowed.Header.Set("Origin", "https://localhost")
+		allowed.Header.Set("Sec-Fetch-Site", "cross-site")
+		allowed.Header.Set("X-Auth-Mode", "bearer")
+		allowedRec := httptest.NewRecorder()
+		handler.ServeHTTP(allowedRec, allowed)
+		if allowedRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for Capacitor bearer POST, got %d", allowedRec.Code)
+		}
+		if got := allowedRec.Header().Get("Access-Control-Allow-Origin"); got != "https://localhost" {
+			t.Fatalf("expected ACAO https://localhost, got %q", got)
+		}
+		if got := allowedRec.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+			t.Fatalf("expected empty ACAC on Capacitor POST, got %q", got)
+		}
+
+		noBearer := httptest.NewRequest(http.MethodPost, "https://praxis.mx/api/auth/logout", nil)
+		noBearer.Host = "praxis.mx"
+		noBearer.Header.Set("Origin", "http://localhost")
+		noBearer.Header.Set("Sec-Fetch-Site", "cross-site")
+		noBearerRec := httptest.NewRecorder()
+		handler.ServeHTTP(noBearerRec, noBearer)
+		if noBearerRec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for http://localhost POST without bearer intent, got %d", noBearerRec.Code)
+		}
+
+		evil := httptest.NewRequest(http.MethodPost, "https://praxis.mx/api/auth/login", nil)
+		evil.Host = "praxis.mx"
+		evil.Header.Set("Origin", "https://evil.example")
+		evil.Header.Set("Sec-Fetch-Site", "cross-site")
+		evil.Header.Set("X-Auth-Mode", "bearer")
+		evilRec := httptest.NewRecorder()
+		handler.ServeHTTP(evilRec, evil)
+		if evilRec.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 for evil origin even with X-Auth-Mode: bearer, got %d", evilRec.Code)
+		}
+	})
 }

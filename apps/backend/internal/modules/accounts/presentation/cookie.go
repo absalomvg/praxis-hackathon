@@ -21,6 +21,25 @@ func readSessionCookie(request *http.Request) string {
 	return cookie.Value
 }
 
+func readBearerToken(request *http.Request) string {
+	header := strings.TrimSpace(request.Header.Get("Authorization"))
+	if len(header) >= 7 && strings.EqualFold(header[:7], "bearer ") {
+		return strings.TrimSpace(header[7:])
+	}
+	return ""
+}
+
+func readSessionToken(request *http.Request) string {
+	if token := readBearerToken(request); token != "" {
+		return token
+	}
+	return readSessionCookie(request)
+}
+
+func wantsBearerToken(request *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(request.Header.Get("X-Auth-Mode")), "bearer")
+}
+
 func setSessionCookie(writer http.ResponseWriter, request *http.Request, token string) {
 	http.SetCookie(writer, &http.Cookie{
 		Name:     definitions.SessionCookieName,

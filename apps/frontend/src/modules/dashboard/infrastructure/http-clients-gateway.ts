@@ -1,6 +1,7 @@
 import type { ApiErrorResponse, VendorClientDto } from '@platform/contracts';
 import { DashboardApiError, type CustomersDirectoryGateway } from '../application/dashboard-gateway';
 import { type CustomerProfileRecord, type NewCustomerInput } from '../domain/dashboard';
+import { apiFetch } from '../../../shared/api-client';
 
 function clientBody(input: NewCustomerInput) {
   return {
@@ -71,7 +72,7 @@ async function readClientList(response: Response): Promise<VendorClientDto[]> {
 /** Reads and writes /api/contractors/{contractorId}/clients. Archive lives on that module too. */
 export const httpCustomersDirectory: CustomersDirectoryGateway = {
   async list(contractorId, signal) {
-    const response = await fetch(clientsCollection(contractorId), {
+    const response = await apiFetch(clientsCollection(contractorId), {
       headers: { Accept: 'application/json' },
       signal,
     });
@@ -79,7 +80,7 @@ export const httpCustomersDirectory: CustomersDirectoryGateway = {
   },
 
   async listArchived(contractorId, signal) {
-    const response = await fetch(`${clientsCollection(contractorId)}?status=archived`, {
+    const response = await apiFetch(`${clientsCollection(contractorId)}?status=archived`, {
       headers: { Accept: 'application/json' },
       signal,
     });
@@ -87,7 +88,7 @@ export const httpCustomersDirectory: CustomersDirectoryGateway = {
   },
 
   async createCustomer(contractorId, input) {
-    const response = await fetch(clientsCollection(contractorId), {
+    const response = await apiFetch(clientsCollection(contractorId), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(clientBody(input)),
@@ -96,7 +97,7 @@ export const httpCustomersDirectory: CustomersDirectoryGateway = {
   },
 
   async updateCustomer(contractorId, customerId, input) {
-    const response = await fetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}`, {
+    const response = await apiFetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(clientBody(input)),
@@ -105,7 +106,7 @@ export const httpCustomersDirectory: CustomersDirectoryGateway = {
   },
 
   async archive(contractorId, customerId) {
-    const response = await fetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}/archive`, {
+    const response = await apiFetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}/archive`, {
       method: 'POST',
       headers: { Accept: 'application/json' },
     });
@@ -113,7 +114,7 @@ export const httpCustomersDirectory: CustomersDirectoryGateway = {
   },
 
   async unarchive(contractorId, customerId) {
-    const response = await fetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}/unarchive`, {
+    const response = await apiFetch(`${clientsCollection(contractorId)}/${encodeURIComponent(customerId)}/unarchive`, {
       method: 'POST',
       headers: { Accept: 'application/json' },
     });

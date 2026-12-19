@@ -6,6 +6,7 @@ import type {
 } from '@platform/contracts';
 import { OnboardingError, type OnboardingGateway } from '../application/onboarding-gateway';
 import { hasClientData, type Onboarding } from '../domain/onboarding';
+import { apiFetch } from '../../../shared/api-client';
 
 async function parseErrorResponse(response: Response, fallbackMessage: string): Promise<OnboardingError> {
   try {
@@ -53,7 +54,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
           }
         : {}),
     };
-    const response = await fetch('/api/onboarding', {
+    const response = await apiFetch('/api/onboarding', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),
@@ -66,7 +67,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
   },
 
   async update(id, input: UpdateOnboardingProfileRequest) {
-    const response = await fetch(`/api/onboarding/${encodeURIComponent(id)}`, {
+    const response = await apiFetch(`/api/onboarding/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(input),
@@ -83,7 +84,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
     if (!trimmed) {
       throw new OnboardingError('Ingresa un folio para consultar.');
     }
-    const response = await fetch(`/api/onboarding/${encodeURIComponent(trimmed)}`, {
+    const response = await apiFetch(`/api/onboarding/${encodeURIComponent(trimmed)}`, {
       headers: { Accept: 'application/json' },
       signal,
     });
@@ -95,7 +96,7 @@ export const httpOnboardingGateway: OnboardingGateway = {
   },
 
   async retryBank(id) {
-    const response = await fetch(`/api/onboarding/${encodeURIComponent(id)}/bank-account/retry`, {
+    const response = await apiFetch(`/api/onboarding/${encodeURIComponent(id)}/bank-account/retry`, {
       method: 'POST',
       headers: { Accept: 'application/json' },
     });

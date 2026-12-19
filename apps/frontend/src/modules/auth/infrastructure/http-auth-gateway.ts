@@ -11,6 +11,8 @@ import type {
 } from '@platform/contracts';
 import { AuthError, type AuthGateway } from '../application/auth-gateway';
 import type { Account, AuthConfig, AuthErrorCode } from '../domain/auth';
+import { apiFetch } from '../../../shared/api-client';
+import { clearSessionToken, setSessionToken } from '../../../shared/session-storage';
 
 function parseRetryAfter(response: Response): number | undefined {
   const raw = response.headers.get('Retry-After');
@@ -36,7 +38,7 @@ async function parseErrorResponse(response: Response, fallbackMessage: string): 
 }
 
 async function requestJson<T>(url: string, init: RequestInit, fallbackMessage: string): Promise<T> {
-  const response = await fetch(url, {
+  const response = await apiFetch(url, {
     ...init,
     headers: {
       Accept: 'application/json',
@@ -63,11 +65,14 @@ export const httpAuthGateway: AuthGateway = {
   },
 
   async session(signal): Promise<Account | null> {
-    const response = await fetch('/api/auth/session', {
+    const response = await apiFetch('/api/auth/session', {
       headers: { Accept: 'application/json' },
       signal,
     });
-    if (response.status === 401) return null;
+    if (response.status === 401) {
+      await clearSessionToken();
+      return null;
+    }
     if (!response.ok) {
       throw await parseErrorResponse(response, 'No fue posible verificar tu sesión.');
     }
@@ -81,6 +86,7 @@ export const httpAuthGateway: AuthGateway = {
       { method: 'POST', body: JSON.stringify(input) },
       'No fue posible crear tu cuenta. Inténtalo de nuevo.',
     );
+    if (data.sessionToken) await setSessionToken(data.sessionToken);
     return data.account;
   },
 
@@ -90,22 +96,30 @@ export const httpAuthGateway: AuthGateway = {
       { method: 'POST', body: JSON.stringify(input) },
       'No fue posible iniciar sesión. Inténtalo de nuevo.',
     );
+    if (data.sessionToken) await setSessionToken(data.sessionToken);
     return data.account;
   },
 
   async logOut(): Promise<void> {
-    const response = await fetch('/api/auth/logout', { method: 'POST' });
-    if (!response.ok && response.status !== 204) {
-      throw await parseErrorResponse(response, 'No fue posible cerrar la sesión.');
+    try {
+      const response = await apiFetch('/api/auth/logout', { method: 'POST' });
+      if (!response.ok && response.status !== 204) {
+        throw await parseErrorResponse(response, 'No fue posible cerrar la sesión.');
+      }
+    } finally {
+      await clearSessionToken();
     }
   },
 
   async deleteAccount(): Promise<void> {
-    const response = await fetch('/api/auth/account', {
+    const response = await apiFetch('/api/auth/account', {
       method: 'DELETE',
       headers: { Accept: 'application/json' },
     });
-    if (response.status === 204) return;
+    if (response.status === 204) {
+      await clearSessionToken();
+      return;
+    }
     throw await parseErrorResponse(response, 'No fue posible eliminar la cuenta.');
   },
 
@@ -142,6 +156,7 @@ export const httpAuthGateway: AuthGateway = {
       { method: 'POST', body: JSON.stringify(input) },
       'No fue posible actualizar tu PIN.',
     );
+    if (data.sessionToken) await setSessionToken(data.sessionToken);
     return data.account;
   },
 };

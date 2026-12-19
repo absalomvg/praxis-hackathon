@@ -12,8 +12,10 @@ func TestWrapStaticRoutesAPIAndSPA(t *testing.T) {
 	api := New()
 	fsys := fstest.MapFS{
 		"index.html":        {Data: []byte(`<!doctype html><html><body><div id="root"></div></body></html>`)},
-		"assets/app-123.js": {Data: []byte(`console.log("praxis");`)},
-		"favicon.svg":       {Data: []byte(`<svg></svg>`)},
+		"assets/app-123.js":    {Data: []byte(`console.log("praxis");`)},
+		"favicon.svg":          {Data: []byte(`<svg></svg>`)},
+		"manifest.webmanifest": {Data: []byte(`{"name":"Kobra.la"}`)},
+		"sw.js":                {Data: []byte(`self.addEventListener("fetch", () => {});`)},
 	}
 	handler := WrapStaticFS(api, fsys)
 
@@ -111,6 +113,32 @@ func TestWrapStaticRoutesAPIAndSPA(t *testing.T) {
 		wrapped.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/internal/does-not-exist", nil))
 		if missing.Code != http.StatusNotFound || strings.Contains(missing.Body.String(), `<div id="root">`) {
 			t.Fatalf("expected 404 for unknown internal route, got %d %s", missing.Code, missing.Body.String())
+		}
+	})
+
+	t.Run("manifest and service worker serve with explicit MIME and no-cache", func(t *testing.T) {
+		manifestRec := httptest.NewRecorder()
+		handler.ServeHTTP(manifestRec, httptest.NewRequest(http.MethodGet, "/manifest.webmanifest", nil))
+		if manifestRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for manifest, got %d", manifestRec.Code)
+		}
+		if got := manifestRec.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/manifest+json") {
+			t.Fatalf("expected application/manifest+json, got %q", got)
+		}
+		if got := manifestRec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("expected no-cache for manifest, got %q", got)
+		}
+
+		swRec := httptest.NewRecorder()
+		handler.ServeHTTP(swRec, httptest.NewRequest(http.MethodGet, "/sw.js", nil))
+		if swRec.Code != http.StatusOK {
+			t.Fatalf("expected 200 for sw.js, got %d", swRec.Code)
+		}
+		if got := swRec.Header().Get("Content-Type"); !strings.HasPrefix(got, "application/javascript") {
+			t.Fatalf("expected application/javascript, got %q", got)
+		}
+		if got := swRec.Header().Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("expected no-cache for sw.js, got %q", got)
 		}
 	})
 }

@@ -1,0 +1,43 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: URL base HTTPS del backend en Cloud Run
+        required: false
+        default: https://praxis-hackathon-737416683235.us-central1.run.app
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build debug APK (Capacitor)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - name: Build frontend and sync Capacitor Android
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || 'https://praxis-hackathon-737416683235.us-central1.run.app' }}
+        run: npm run mobile:android
+      - name: Build debug APK with Gradle
+        run: |
+          chmod +x apps/frontend/android/gradlew
+          cd apps/frontend/android
+          ./gradlew assembleDebug
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kobrala-android-debug-apk
+          path: apps/frontend/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

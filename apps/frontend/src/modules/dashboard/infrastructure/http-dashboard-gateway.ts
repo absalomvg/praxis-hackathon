@@ -1,5 +1,6 @@
 import type { ApiErrorResponse } from '@platform/contracts';
 import { DashboardApiError, type DashboardGateway } from '../application/dashboard-gateway';
+import { apiFetch } from '../../../shared/api-client';
 
 const dashboardPath = (contractorId: string) => `/api/contractors/${encodeURIComponent(contractorId)}/dashboard`;
 const chargePath = (contractorId: string, chargeId: string) =>
@@ -19,7 +20,7 @@ function withQuery(path: string, query: object = {}): string {
 }
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     ...init,
     headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
   });

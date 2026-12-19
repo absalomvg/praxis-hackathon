@@ -38,6 +38,12 @@ func WrapStaticFS(api http.Handler, fsys fs.FS) http.Handler {
 				if !info.IsDir() {
 					if strings.HasPrefix(cleaned, "assets/") {
 						writer.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+					} else if cleaned == "manifest.webmanifest" {
+						writer.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+						writer.Header().Set("Cache-Control", "no-cache")
+					} else if cleaned == "sw.js" {
+						writer.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+						writer.Header().Set("Cache-Control", "no-cache")
 					}
 					fileServer.ServeHTTP(writer, request)
 					return

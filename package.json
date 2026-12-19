@@ -20,6 +20,8 @@
     "docker:down": "docker compose down",
     "docker:prod": "docker compose --profile prod up --build",
     "dev:edge": "npm run build -w @platform/frontend && npm run dev -w @platform/edge",
+    "mobile:android": "npm run mobile:android -w @platform/frontend",
+    "mobile:ios": "npm run mobile:ios -w @platform/frontend",
     "deploy:dry-run": "npm run deploy:dry-run -w @platform/edge",
     "deploy": "npm run deploy -w @platform/edge"
   },

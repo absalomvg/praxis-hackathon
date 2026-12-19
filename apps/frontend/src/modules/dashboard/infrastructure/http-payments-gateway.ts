@@ -14,6 +14,7 @@ import {
   type ReminderResult,
 } from '../application/dashboard-gateway';
 import { todayInMexico } from '../domain/dashboard';
+import { apiFetch } from '../../../shared/api-client';
 
 /** Dashboard screens use the stored words. /api/payments presents the same state with these labels. */
 function storedStatus(status: PaymentStatusDto): ChargeStatus {
@@ -78,7 +79,7 @@ async function readError(response: Response, fallback: string): Promise<Dashboar
 /** Posts the screen's amount and client to POST /api/payments. The bank id stays on the server. */
 export const httpPaymentsGateway: PaymentsGateway = {
   async findCharge(chargeId, signal): Promise<CreatedChargeResult> {
-    const response = await fetch(`/api/payments/${encodeURIComponent(chargeId)}`, {
+    const response = await apiFetch(`/api/payments/${encodeURIComponent(chargeId)}`, {
       headers: { Accept: 'application/json' },
       signal,
     });
@@ -102,7 +103,7 @@ export const httpPaymentsGateway: PaymentsGateway = {
     if (phone) body.clientPhone = phone;
     if (email) body.clientEmail = email;
 
-    const response = await fetch('/api/payments', {
+    const response = await apiFetch('/api/payments', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(body),
@@ -113,7 +114,7 @@ export const httpPaymentsGateway: PaymentsGateway = {
   },
 
   async createPosterQr(contractorId, concept): Promise<PosterQrResponse> {
-    const response = await fetch('/api/payments/poster-qr', {
+    const response = await apiFetch('/api/payments/poster-qr', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
@@ -128,7 +129,7 @@ export const httpPaymentsGateway: PaymentsGateway = {
   },
 
   async sendReminder(_contractorId, chargeId): Promise<ReminderResult> {
-    const response = await fetch(`/api/payments/${encodeURIComponent(chargeId)}/remind`, {
+    const response = await apiFetch(`/api/payments/${encodeURIComponent(chargeId)}/remind`, {
       method: 'POST',
       headers: { Accept: 'application/json' },
     });
@@ -141,7 +142,7 @@ export const httpPaymentsGateway: PaymentsGateway = {
   },
 
   async requestAttempt(_contractorId, chargeId, method): Promise<CreatedChargeResult> {
-    const response = await fetch(`/api/payments/${encodeURIComponent(chargeId)}/attempts`, {
+    const response = await apiFetch(`/api/payments/${encodeURIComponent(chargeId)}/attempts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ method }),
